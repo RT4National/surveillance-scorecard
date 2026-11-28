@@ -905,6 +905,16 @@ footer a {
 .profile-sidebar h3 {
   font-size: 15px;
 }
+.standing-detail {
+  margin: -4px 0 0;
+  padding-left: 16px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.standing-detail li + li {
+  margin-top: 4px;
+}
 .context-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

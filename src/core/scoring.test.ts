@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { members, records, votes } from "../data/demo";
-import { letterGrade, rubric, scoreMember } from "./scoring";
+import { explainStanding, letterGrade, rubric, scoreMember } from "./scoring";
 import { csvCell, rankByParty, toCsv, voteIntersection } from "./research";
 
 describe("grade and consistency contracts", () => {
@@ -146,5 +146,45 @@ describe("research and export", () => {
         ["Maya Chen", "Democratic"],
       ]),
     ).toContain("\r\n");
+  });
+});
+
+describe("standing explanation", () => {
+  const score = (i: number, settings = rubric) =>
+    scoreMember(members[i], votes, records, settings);
+  it("states both context scores against the threshold for classified members", () => {
+    expect(explainStanding(score(0), rubric)).toEqual([
+      "100% under own-party presidents and 100% under other-party presidents: at least 75% in both.",
+    ]);
+    expect(explainStanding(score(4), rubric)[0]).toMatch(/: at most 25% in both\.$/);
+    expect(explainStanding(score(2), rubric)).toEqual([
+      "33% under own-party presidents and 100% under other-party presidents. A consistent record needs at least 75% in both, or at most 25% in both.",
+    ]);
+  });
+  it("names every unmet evidence minimum for unproven members", () => {
+    const s = score(7);
+    expect(s.reason).toBe("Unproven across administrations");
+    expect(explainStanding(s, rubric)).toEqual([
+      "2 scored votes so far; a grade needs at least 3.",
+      "0 scored votes under a president of their own party; at least 2 needed.",
+    ]);
+    const strict = { ...rubric, minSharedTopics: 10 };
+    const topics = score(0, strict);
+    expect(explainStanding(topics, strict)).toEqual([
+      `${topics.sharedTopics.length} issue topics scored under both; at least 10 needed.`,
+    ]);
+  });
+  it("does not suggest more votes would classify an Independent", () => {
+    const lines = explainStanding(score(6), rubric);
+    expect(lines.join(" ")).toContain("Independent at every scored vote");
+    expect(lines.join(" ")).not.toMatch(/their own party; at least/);
+  });
+  it("shows a decimal when rounding would land on a threshold the score did not reach", () => {
+    const s = { ...score(2), ownScore: 74.6, otherScore: 25.4 };
+    expect(explainStanding(s, rubric)[0]).toMatch(/^74\.6% under own-party presidents and 25\.4% under other-party/);
+  });
+  it("returns nothing rather than contradict the score's own reason", () => {
+    expect(explainStanding({ ...score(7), reason: "Mixed record across administrations" }, rubric)).toEqual([]);
+    expect(explainStanding({ ...score(0), reason: "Unproven across administrations" }, rubric)).toEqual([]);
   });
 });

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ArrowLeft, Check, Copy, History, Info, ShieldCheck, X } from "lucide-react";
 import { useScorecard } from "../../data/context";
-import { groupLabels } from "../../core/scoring";
+import { explainStanding, groupLabels } from "../../core/scoring";
 import { publicationUrl } from "../../core/navigation";
 import type { Member, Party } from "../../core/types";
 import { CorrectionForm, Source } from ".";
@@ -27,6 +27,7 @@ export function Profile({
   const { score, dataset, rubric, publication } = useScorecard();
   const [asOf, setAsOf] = useState(readAsOf(dataset));
   const s = score(member, asOf);
+  const standing = explainStanding(s, rubric);
   return (
     <section className="container inner-page">
       <a
@@ -67,6 +68,13 @@ export function Profile({
           </p>
           <span className={`category ${s.group}`}>{groupLabels[s.group]}</span>
           <p>{s.reason}</p>
+          {standing.length > 0 && (
+            <ul className="standing-detail">
+              {standing.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          )}
           <hr />
           <h3>Committees & caucuses</h3>
           <p>

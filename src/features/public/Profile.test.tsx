@@ -96,3 +96,14 @@ describe("profile evidence rows", () => {
     }
   });
 });
+
+describe("profile standing explanation", () => {
+  it("lists the specific reasons under the category in the sidebar", () => {
+    render(<Profile member={members[7]} copy={vi.fn()} />);
+    const items = [...document.querySelectorAll(".profile-sidebar .standing-detail li")].map(text);
+    expect(items).toEqual([
+      "2 scored votes so far; a grade needs at least 3.",
+      "0 scored votes under a president of their own party; at least 2 needed.",
+    ]);
+  });
+});

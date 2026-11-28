@@ -195,3 +195,67 @@ export const groupLabels: Record<Group, string> = {
   conditional: "Conditional & unproven",
   surveillance: "Consistent surveillance supporters",
 };
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+/** Whole percent, or one decimal when rounding would land exactly on a threshold the value did not reach. */
+function percent(value: number, thresholds: number[]) {
+  const rounded = Math.round(value);
+  return thresholds.includes(rounded) && rounded !== value
+    ? `${value.toFixed(1)}%`
+    : `${rounded}%`;
+}
+/**
+ * Plain-language explanation of a member's classification, derived from the
+ * score's own counts and the rubric it was scored under. Re-checks the scorer's
+ * conditions in the same order. Returns [] when its conclusion would disagree
+ * with the score's `reason` (e.g. a frozen score from a different scorer), so
+ * callers fall back to `reason` and never contradict a published grade.
+ */
+export function explainStanding(
+  score: ReturnType<typeof scoreMember>,
+  settings: Rubric,
+): string[] {
+  const t = settings.consistencyThreshold;
+  const thresholds = [t, 100 - t];
+  const shortfalls: string[] = [];
+  const scored = score.evidence.filter((e) => e.scored);
+  if (score.counted < settings.minVotes)
+    shortfalls.push(
+      `${plural(score.counted, "scored vote")} so far; a grade needs at least ${settings.minVotes}.`,
+    );
+  if (
+    score.ownCount < settings.minPerContext &&
+    scored.length > 0 &&
+    scored.every((e) => e.partyAtVote === "Independent")
+  )
+    shortfalls.push(
+      "Independent at every scored vote, so no vote falls under a president of their own party. How to compare Independents across presidents is still an open methodology question.",
+    );
+  else if (score.ownCount < settings.minPerContext)
+    shortfalls.push(
+      `${plural(score.ownCount, "scored vote")} under a president of their own party; at least ${settings.minPerContext} needed.`,
+    );
+  if (score.otherCount < settings.minPerContext)
+    shortfalls.push(
+      `${plural(score.otherCount, "scored vote")} under a president of another party; at least ${settings.minPerContext} needed.`,
+    );
+  const minShared = settings.minSharedTopics ?? 0;
+  if (score.sharedTopics.length < minShared)
+    shortfalls.push(
+      `${plural(score.sharedTopics.length, "issue topic")} scored under both; at least ${minShared} needed.`,
+    );
+  const unproven = score.reason === "Unproven across administrations";
+  if (unproven !== shortfalls.length > 0) return [];
+  if (unproven) return shortfalls;
+  if (score.ownScore === null || score.otherScore === null) return [];
+  const own = percent(score.ownScore, thresholds);
+  const other = percent(score.otherScore, thresholds);
+  const both = `${own} under own-party presidents and ${other} under other-party presidents`;
+  if (score.group === "reformer")
+    return [`${both}: at least ${t}% in both.`];
+  if (score.group === "surveillance")
+    return [`${both}: at most ${100 - t}% in both.`];
+  return [
+    `${both}. A consistent record needs at least ${t}% in both, or at most ${100 - t}% in both.`,
+  ];
+}
