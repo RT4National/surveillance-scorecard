@@ -23,7 +23,8 @@ export function skipFilterTransition() {
 
 /**
  * Let the browser animate old and new row snapshots without retaining old rows in the DOM.
- * `update` may run after later changes, so it must render the newest state. Never use it for text.
+ * `update` may run after later changes, so it must render the newest state. Never use it for a
+ * control's value: React restores the old value when the event ends.
  */
 export function filterChange(update: () => void) {
   if (activeFilter) {

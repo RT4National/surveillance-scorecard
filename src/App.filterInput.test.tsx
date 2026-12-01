@@ -9,6 +9,7 @@ import { createHash, webcrypto } from "node:crypto";
 import { DataProvider, demoDataset } from "./data/context";
 import { createPublicationScoring } from "./core/publication-scores";
 import type { Dataset, Publication } from "./core/publication";
+import { changeStateLabel } from "./core/copy";
 import { fakeApi } from "./test/fake-api";
 import App from "./App";
 
@@ -24,6 +25,13 @@ const crowded: Dataset = {
       name: `Crowd Member ${i}`,
     })),
   ],
+};
+// Former members have no committees in the demo data, so its committee select has one option.
+const withCommittees: Dataset = {
+  ...demoDataset,
+  members: demoDataset.members.map((m) =>
+    m.status === "active" ? m : { ...m, committees: ["Judiciary"] },
+  ),
 };
 const publish = async (dataset: Dataset) =>
   ({
@@ -334,14 +342,275 @@ describe("a filter change still waiting for its callback", () => {
     expect(search()).toEqual({ party: "Democratic" });
     expect(fragment()).toEqual({ q: "Vel" });
   });
-  it("still updates a lone select change inside its transition", async () => {
+  it("shows a lone select change at once and updates only the rows inside its transition", async () => {
     await show("/scorecard/former");
+    const before = rowNames();
     choose(chamber(), "House");
     expect(start).toHaveBeenCalledOnce();
-    expect(chamber().value).toBe("");
+    expect(chamber().value).toBe("House");
+    expect(rowNames()).toEqual(before);
     await runCallbacks();
     expect(chamber().value).toBe("House");
+    expect(rowNames()).not.toEqual(before);
     expect(search()).toEqual({ chamber: "House" });
+  });
+});
+
+/** Click, then let React render the click, as a browser does before the next user input. */
+async function click(el: HTMLElement) {
+  el.click();
+  await Promise.resolve();
+}
+/** Pick an option as a browser does: choosing the value already shown fires no change event. */
+function pick(el: HTMLSelectElement, value: string) {
+  if (el.value === value) return;
+  choose(el, value);
+  // Soft, so a failure also shows which later change was lost.
+  expect.soft(el.value).toBe(value);
+}
+/** Press the down arrow on a closed select: the next option after the one shown. */
+function forward(el: HTMLSelectElement) {
+  pick(el, el.options[el.selectedIndex + 1].value);
+}
+const rowNames = () =>
+  [...document.querySelectorAll(".directory-results .member-name strong")].map(
+    (el) => el.textContent,
+  );
+const chips = () => [
+  ...document.querySelectorAll<HTMLAnchorElement>(".count-link"),
+];
+const current = (els: Element[]) =>
+  els.filter((el) => el.getAttribute("aria-current") === "true");
+/** Run `check` now and again after every late callback. */
+async function nowAndLater(check: () => void) {
+  check();
+  await runCallbacks();
+  check();
+}
+
+describe.each([pages[0], pages[2]])(
+  "count chips on the %s page",
+  (_p, path) => {
+    const expectNoGroup = () => {
+      expect(current(chips())).toEqual([]);
+      expect(document.querySelector(".filter-chip")).toBeNull();
+      expect(search()).toEqual({});
+    };
+    it("clears the group on a second click before the callback", async () => {
+      await show(path);
+      await click(chips()[0]);
+      expect(current(chips())).toEqual([chips()[0]]);
+      expect(search()).toEqual({ group: "reformer" });
+      await click(chips()[0]);
+      await nowAndLater(expectNoGroup);
+    });
+    it("clears the group on a second click before React renders the first", async () => {
+      await show(path);
+      chips()[0].click();
+      chips()[0].click();
+      await Promise.resolve();
+      await nowAndLater(expectNoGroup);
+    });
+    it("clears the group chosen in the address after two more clicks on another chip", async () => {
+      await show(`${path}?group=reformer#browse=all`);
+      await click(chips()[2]);
+      expect(current(chips())).toEqual([chips()[2]]);
+      await click(chips()[2]);
+      await nowAndLater(expectNoGroup);
+    });
+    it("offers the group's clear button at once, and clears the group with it", async () => {
+      await show(`${path}#browse=all`);
+      await click(chips()[0]);
+      await click(screen.getByRole("button", { name: "Clear group filter" }));
+      await nowAndLater(expectNoGroup);
+    });
+  },
+);
+
+describe.each([
+  ["home", "/scorecard/#browse=all"],
+  ["former", "/scorecard/former"],
+])("the same select changed twice on the %s page", (_page, path) => {
+  it("moves Current chamber forward twice, to Senate", async () => {
+    await show(path);
+    forward(chamber());
+    forward(chamber());
+    await nowAndLater(() => {
+      expect(chamber().value).toBe("Senate");
+      expect(search()).toEqual({ chamber: "Senate" });
+    });
+  });
+  it("returns from House to All chambers", async () => {
+    await show(path);
+    pick(chamber(), "House");
+    pick(chamber(), "");
+    await nowAndLater(() => {
+      expect(chamber().value).toBe("");
+      expect(search()).toEqual({});
+    });
+  });
+  it.each([
+    ["Current party", "party"],
+    ["Committee / caucus", "membership"],
+    ["Sort results", "sort"],
+  ])("returns %s to its first option", async (label, key) => {
+    await show(path, withCommittees);
+    const first = select(label).value;
+    forward(select(label));
+    expect(search()).toEqual({ [key]: select(label).value });
+    pick(select(label), first);
+    await nowAndLater(() => {
+      expect(select(label).value).toBe(first);
+      expect(search()).toEqual({});
+    });
+  });
+  it("keeps the newest value when callbacks run between changes", async () => {
+    await show(path);
+    pick(chamber(), "House");
+    const late = callbacks.splice(0);
+    pick(chamber(), "Senate");
+    late.forEach((run) => run());
+    expect(chamber().value).toBe("Senate");
+    pick(chamber(), "");
+    await nowAndLater(() => {
+      expect(chamber().value).toBe("");
+      expect(search()).toEqual({});
+    });
+  });
+});
+
+describe.each(pages)("the state on the %s page", (_page, path) => {
+  const expectState = (value: string) => {
+    expect(state().value).toBe(value);
+    expect(fragment()).toEqual(value ? { state: value } : {});
+    expect(localStorage.getItem("scorecard.state")).toBe(value || null);
+    expect(search()).toEqual({});
+  };
+  it("moves the state select forward twice, then back to no state", async () => {
+    await show(path);
+    const [, , second] = [...state().options].map((o) => o.value);
+    forward(state());
+    forward(state());
+    expectState(second);
+    pick(state(), "");
+    await nowAndLater(() => expectState(""));
+    expectPrivate(second);
+  });
+});
+
+describe.each(pages.slice(0, 2))("the finder on the %s page", (_page, path) => {
+  const grid = () => [
+    ...document.querySelectorAll<HTMLAnchorElement>(".state-grid a"),
+  ];
+  const chosenRows = () =>
+    document.querySelector(".finder-chosen strong")?.textContent;
+  it("shows a state picked in the grid at once, then a newer pick in the select", async () => {
+    await show(path);
+    const [, first, second] = [...state().options].map((o) => o.value);
+    await click(grid()[1]);
+    expect(state().value).toBe(second);
+    expect(current(grid())).toEqual([grid()[1]]);
+    expect(chosenRows()).toBeUndefined();
+    pick(state(), first);
+    await nowAndLater(() => {
+      expect(state().value).toBe(first);
+      expect(current(grid())).toEqual([grid()[0]]);
+      expect(fragment()).toEqual({ state: first });
+      expect(localStorage.getItem("scorecard.state")).toBe(first);
+    });
+    expect(chosenRows()).toBe(first);
+    expectPrivate(first, second);
+  });
+  it("clears the state with its change button, then picks the same state again", async () => {
+    await show(path);
+    const first = state().options[1].value;
+    pick(state(), first);
+    await runCallbacks();
+    await click(screen.getByRole("button", { name: changeStateLabel }));
+    expect(state().value).toBe("");
+    expect(fragment()).toEqual({});
+    expect(localStorage.getItem("scorecard.state")).toBeNull();
+    pick(state(), first);
+    await nowAndLater(() => {
+      expect(state().value).toBe(first);
+      expect(fragment()).toEqual({ state: first });
+      expect(localStorage.getItem("scorecard.state")).toBe(first);
+    });
+    expect(chosenRows()).toBe(first);
+  });
+});
+
+describe("a select change followed by another control", () => {
+  it.each([
+    ["home", "/scorecard/#browse=all"],
+    ["former", "/scorecard/former"],
+  ])("keeps the select and toggles a chip on %s", async (_page, path) => {
+    await show(path);
+    pick(chamber(), "House");
+    await click(chips()[0]);
+    expect(search()).toEqual({ chamber: "House", group: "reformer" });
+    await click(chips()[0]);
+    await nowAndLater(() => {
+      expect(chamber().value).toBe("House");
+      expect(current(chips())).toEqual([]);
+      expect(search()).toEqual({ chamber: "House" });
+    });
+  });
+  it.each([
+    ["home", "/scorecard/#browse=all"],
+    ["former", "/scorecard/former"],
+  ])("offers the reset at once and resets on %s", async (_page, path) => {
+    await show(path);
+    pick(chamber(), "House");
+    pick(state(), state().options[1].value);
+    await click(screen.getByRole("button", { name: "Clear filters" }));
+    await nowAndLater(() => {
+      expect(chamber().value).toBe("");
+      expect(state().value).toBe("");
+      expect(search()).toEqual({});
+      expect(fragment()).not.toHaveProperty("state");
+      expect(localStorage.getItem("scorecard.state")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Clear filters" })).toBe(
+        null,
+      );
+    });
+  });
+  it("keeps text typed between select, chip and select changes", async () => {
+    await show("/scorecard/former");
+    const writes = watchWrites(input());
+    pick(chamber(), "House");
+    type("V");
+    await click(chips()[0]);
+    type("e");
+    pick(chamber(), "Senate");
+    await click(chips()[0]);
+    type("l");
+    forward(select("Sort results"));
+    await nowAndLater(() => {
+      expect(input().value).toBe("Vel");
+      expect(chamber().value).toBe("Senate");
+      expect(current(chips())).toEqual([]);
+      expect(search()).toEqual({ chamber: "Senate", sort: "name" });
+      expect(fragment()).toEqual({ q: "Vel" });
+    });
+    expect(writes).toEqual([]);
+    expectPrivate("Vel");
+  });
+  it("counts the newest matches at once, and shows their rows after late callbacks", async () => {
+    await show("/scorecard/former");
+    const before = rowNames();
+    const count = () =>
+      Number(document.querySelector(".table-toolbar strong")!.textContent);
+    pick(chamber(), "House");
+    pick(chamber(), "Senate");
+    const matching = demoDataset.members.filter(
+      (m) => m.status !== "active" && m.chamber === "Senate",
+    );
+    expect(matching.length).not.toBe(before.length);
+    expect(count()).toBe(matching.length);
+    await runCallbacks();
+    expect(count()).toBe(matching.length);
+    expect(rowNames().sort()).toEqual(matching.map((m) => m.name).sort());
   });
 });
 
