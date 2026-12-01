@@ -922,6 +922,7 @@ export function EditorPage({ dataset }: { dataset?: Dataset }) {
                       void run(async () => {
                         const p = await loadArchivedPublication(cloneId);
                         setActive(null);
+                        setNewDrafts((count) => count + 1);
                         setStart(scoringStart(p.dataset));
                         setText(
                           JSON.stringify(

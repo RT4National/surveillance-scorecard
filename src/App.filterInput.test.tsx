@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-// Name search and filters with a view transition whose update callback runs later, as in browsers.
-// Events are dispatched without act(), so each check sees the DOM exactly as the event left it.
-// jsdom has no layout, input method editor or rendering of transitions: the composition test only
-// proves that React never writes to the input while the events arrive, not what an IME does.
+// Name search and filters. Events are dispatched without act(), so each check sees the DOM exactly
+// as the event left it. The browser ignores clicks while it prepares a view transition, so no
+// filter change may start one: the fake one never runs its update, and every test checks it.
+// jsdom has no layout or input method editor: the composition test only proves that React never
+// writes to the input while the events arrive, not what an IME does.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { createHash, webcrypto } from "node:crypto";
@@ -45,34 +46,22 @@ const publish = async (dataset: Dataset) =>
     scoring: await createPublicationScoring(dataset),
   }) as Publication;
 
-/** Update callbacks the fake browser has not run yet. As in browsers, skipping does not drop one. */
-let callbacks: (() => void)[];
-let skipped: number;
 let start: ReturnType<typeof vi.fn>;
 let reduced: boolean;
 let requests: string[];
 const actEnvironment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
 
 beforeEach(() => {
-  callbacks = [];
-  skipped = 0;
   reduced = false;
   requests = [];
   localStorage.clear();
-  start = vi.fn((update: () => void) => {
-    let finish!: () => void;
-    const finished = new Promise<void>((resolve) => (finish = resolve));
-    callbacks.push(() => {
-      update();
-      finish();
-    });
-    return {
-      ready: Promise.resolve(),
-      updateCallbackDone: finished,
-      finished,
-      skipTransition: () => void skipped++,
-    };
-  });
+  const never = new Promise<void>(() => {});
+  start = vi.fn(() => ({
+    ready: never,
+    updateCallbackDone: never,
+    finished: never,
+    skipTransition() {},
+  }));
   Object.defineProperty(document, "startViewTransition", {
     configurable: true,
     value: start,
@@ -87,12 +76,12 @@ beforeEach(() => {
   vi.stubGlobal("crypto", webcrypto);
 });
 afterEach(async () => {
-  await runCallbacks();
+  await settle();
   actEnvironment.IS_REACT_ACT_ENVIRONMENT = true;
   cleanup();
   vi.unstubAllGlobals();
   Reflect.deleteProperty(document, "startViewTransition");
-  document.documentElement.classList.remove("motion-filter-transition");
+  expect(start).not.toHaveBeenCalled();
 });
 
 async function show(path: string, dataset: Dataset = demoDataset) {
@@ -113,11 +102,8 @@ async function show(path: string, dataset: Dataset = demoDataset) {
   await act(async () => {});
   actEnvironment.IS_REACT_ACT_ENVIRONMENT = false;
 }
-/** Let the browser reach the update callbacks of every started transition. */
-async function runCallbacks() {
-  callbacks.splice(0).forEach((run) => run());
-  await new Promise((resolve) => setTimeout(resolve));
-}
+/** Let anything still scheduled run. */
+const settle = () => new Promise((resolve) => setTimeout(resolve));
 
 const input = () =>
   document.querySelector<HTMLInputElement>("input[type=search]")!;
@@ -192,22 +178,22 @@ const pages = [
 ];
 
 describe.each(pages)("name input on the %s page", (_page, path) => {
-  it("holds each character when its event ends, however late callbacks run", async () => {
+  it("holds each character when its event ends", async () => {
     await show(path);
     for (const text of ["V", "Ve", "Vel", "Vela", "Velaz"]) {
       type(text.at(-1)!);
       expect(input().value).toBe(text);
       expect(fragment().q).toBe(text);
     }
-    await runCallbacks();
+    await settle();
     expect(input().value).toBe("Velaz");
     expect(fragment().q).toBe("Velaz");
     expectPrivate("Velaz");
   });
-  it("loses no character typed before the first callback", async () => {
+  it("loses no character typed quickly", async () => {
     await show(path);
     type("Velaz");
-    await runCallbacks();
+    await settle();
     expect(input().value).toBe("Velaz");
     expect(fragment().q).toBe("Velaz");
   });
@@ -217,11 +203,11 @@ describe.each(pages)("name input on the %s page", (_page, path) => {
     const writes = watchWrites(input());
     input().setSelectionRange(3, 3);
     type("a");
-    await runCallbacks();
+    await settle();
     expect(input().value).toBe("Velaz");
     expect(input().selectionStart).toBe(4);
     type("s");
-    await runCallbacks();
+    await settle();
     expect(input().value).toBe("Velasz");
     expect(input().selectionStart).toBe(5);
     expect(fragment().q).toBe("Velasz");
@@ -253,25 +239,19 @@ describe.each(pages)("name input on the %s page", (_page, path) => {
       expect(el.value).toBe(value);
       expect(el.selectionStart).toBe(4);
     }
-    await runCallbacks();
+    await settle();
     compose("compositionend", "á");
     expect(input()).toBe(el);
     expect(el.value).toBe("Velá");
     expect(fragment().q).toBe("Velá");
     expect(writes).toEqual([]);
   });
-  it("does not start a transition for text", async () => {
-    await show(path);
-    type("V");
-    expect(start).not.toHaveBeenCalled();
-  });
-  it("keeps a state pick and text typed before its callback", async () => {
+  it("keeps a state pick and text typed right after it", async () => {
     await show(`${path}#q=Vel`);
     const picked = [...state().options].at(-1)!.value;
     const writes = watchWrites(input());
     input().setSelectionRange(1, 1);
     choose(state(), picked);
-    expect(start).toHaveBeenCalledOnce();
     type("x");
     expect(input().value).toBe("Vxel");
     type("y");
@@ -283,35 +263,33 @@ describe.each(pages)("name input on the %s page", (_page, path) => {
       expect(localStorage.getItem("scorecard.state")).toBe(picked);
     };
     check();
-    expect(skipped).toBeGreaterThan(0);
-    await runCallbacks();
+    await settle();
     check();
     expect(writes).toEqual([]);
     expectPrivate("Vxyel", picked);
   });
 });
 
-describe("a filter change still waiting for its callback", () => {
+describe("a filter change followed at once by another", () => {
   it("keeps text typed after a reset, and the reset of the other filters", async () => {
     await show("/scorecard/former?chamber=House");
     screen.getByRole("button", { name: "Clear filters" }).click();
-    expect(start).toHaveBeenCalledOnce();
     type("Vel");
     expect(input().value).toBe("Vel");
-    await runCallbacks();
+    await settle();
     expect(input().value).toBe("Vel");
     expect(chamber().value).toBe("");
     expect(search()).toEqual({});
     expect(fragment()).toEqual({ q: "Vel" });
   });
-  it("clears text in a reset before any callback, so typing starts from empty", async () => {
+  it("clears text in a reset, so typing starts from empty", async () => {
     await show("/scorecard/former?chamber=House#q=Vel&state=California");
     screen.getByRole("button", { name: "Clear filters" }).click();
     // React renders a click in the microtask after it, before any later user input.
     await Promise.resolve();
     expect(input().value).toBe("");
     type("Z");
-    await runCallbacks();
+    await settle();
     expect(input().value).toBe("Z");
     expect(chamber().value).toBe("");
     expect(fragment()).toEqual({ q: "Z" });
@@ -324,7 +302,7 @@ describe("a filter change still waiting for its callback", () => {
     choose(select("Sort results"), "name");
     const all = { chamber: "House", party: "Democratic", sort: "name" };
     expect(search()).toEqual(all);
-    await runCallbacks();
+    await settle();
     expect(chamber().value).toBe("House");
     expect(party().value).toBe("Democratic");
     expect(search()).toEqual(all);
@@ -334,24 +312,26 @@ describe("a filter change still waiting for its callback", () => {
     choose(chamber(), "House");
     window.history.replaceState(null, "", "/scorecard/former#q=Vel");
     window.dispatchEvent(new PopStateEvent("popstate"));
-    await runCallbacks();
+    await settle();
     expect(input().value).toBe("Vel");
     expect(chamber().value).toBe("");
     choose(party(), "Democratic");
-    await runCallbacks();
+    await settle();
     expect(search()).toEqual({ party: "Democratic" });
     expect(fragment()).toEqual({ q: "Vel" });
   });
-  it("shows a lone select change at once and updates only the rows inside its transition", async () => {
+  it("shows a lone select change and its rows at once, with a short fade", async () => {
     await show("/scorecard/former");
-    const before = rowNames();
+    const results = document.querySelector(".directory-results")!;
+    expect(results.className).not.toMatch(/motion-filter/);
+    const matching = demoDataset.members.filter(
+      (m) => m.status !== "active" && m.chamber === "House",
+    );
+    expect(matching.length).not.toBe(rowNames().length);
     choose(chamber(), "House");
-    expect(start).toHaveBeenCalledOnce();
     expect(chamber().value).toBe("House");
-    expect(rowNames()).toEqual(before);
-    await runCallbacks();
-    expect(chamber().value).toBe("House");
-    expect(rowNames()).not.toEqual(before);
+    expect(rowNames().sort()).toEqual(matching.map((m) => m.name).sort());
+    expect(results.className).toMatch(/motion-filter-[ab]$/);
     expect(search()).toEqual({ chamber: "House" });
   });
 });
@@ -381,10 +361,10 @@ const chips = () => [
 ];
 const current = (els: Element[]) =>
   els.filter((el) => el.getAttribute("aria-current") === "true");
-/** Run `check` now and again after every late callback. */
+/** Run `check` now and again after anything still scheduled. */
 async function nowAndLater(check: () => void) {
   check();
-  await runCallbacks();
+  await settle();
   check();
 }
 
@@ -396,7 +376,7 @@ describe.each([pages[0], pages[2]])(
       expect(document.querySelector(".filter-chip")).toBeNull();
       expect(search()).toEqual({});
     };
-    it("clears the group on a second click before the callback", async () => {
+    it("clears the group on a second click", async () => {
       await show(path);
       await click(chips()[0]);
       expect(current(chips())).toEqual([chips()[0]]);
@@ -464,12 +444,11 @@ describe.each([
       expect(search()).toEqual({});
     });
   });
-  it("keeps the newest value when callbacks run between changes", async () => {
+  it("keeps the newest of three changes", async () => {
     await show(path);
     pick(chamber(), "House");
-    const late = callbacks.splice(0);
     pick(chamber(), "Senate");
-    late.forEach((run) => run());
+    await settle();
     expect(chamber().value).toBe("Senate");
     pick(chamber(), "");
     await nowAndLater(() => {
@@ -510,7 +489,7 @@ describe.each(pages.slice(0, 2))("the finder on the %s page", (_page, path) => {
     await click(grid()[1]);
     expect(state().value).toBe(second);
     expect(current(grid())).toEqual([grid()[1]]);
-    expect(chosenRows()).toBeUndefined();
+    expect(chosenRows()).toBe(second);
     pick(state(), first);
     await nowAndLater(() => {
       expect(state().value).toBe(first);
@@ -525,7 +504,7 @@ describe.each(pages.slice(0, 2))("the finder on the %s page", (_page, path) => {
     await show(path);
     const first = state().options[1].value;
     pick(state(), first);
-    await runCallbacks();
+    await settle();
     await click(screen.getByRole("button", { name: changeStateLabel }));
     expect(state().value).toBe("");
     expect(fragment()).toEqual({});
@@ -596,7 +575,7 @@ describe("a select change followed by another control", () => {
     expect(writes).toEqual([]);
     expectPrivate("Vel");
   });
-  it("counts the newest matches at once, and shows their rows after late callbacks", async () => {
+  it("counts the newest matches and shows their rows at once", async () => {
     await show("/scorecard/former");
     const before = rowNames();
     const count = () =>
@@ -607,10 +586,10 @@ describe("a select change followed by another control", () => {
       (m) => m.status !== "active" && m.chamber === "Senate",
     );
     expect(matching.length).not.toBe(before.length);
-    expect(count()).toBe(matching.length);
-    await runCallbacks();
-    expect(count()).toBe(matching.length);
-    expect(rowNames().sort()).toEqual(matching.map((m) => m.name).sort());
+    await nowAndLater(() => {
+      expect(count()).toBe(matching.length);
+      expect(rowNames().sort()).toEqual(matching.map((m) => m.name).sort());
+    });
   });
 });
 
@@ -627,9 +606,9 @@ it("keeps the fragment when the former-member status or date changes", async () 
   expectPrivate("Vel", "California");
 });
 
-describe("no transition at all", () => {
+describe("no fade", () => {
   const results = () => document.querySelector(".directory-results")!;
-  const rows = () => results().querySelectorAll("[data-filter-row]").length;
+  const rows = () => results().querySelectorAll(".member-name").length;
   it("under reduced motion, with typing and filters applied at once", async () => {
     reduced = true;
     await show("/scorecard/former");
@@ -637,7 +616,6 @@ describe("no transition at all", () => {
     type("Ve");
     expect(chamber().value).toBe("House");
     expect(input().value).toBe("Ve");
-    expect(start).not.toHaveBeenCalled();
     expect(results().className).not.toMatch(/motion-filter/);
   });
   it("above 100 rows, with typing and filters applied at once", async () => {
@@ -648,7 +626,6 @@ describe("no transition at all", () => {
     expect(chamber().value).toBe(former.chamber);
     expect(input().value).toBe("Crowd");
     expect(rows()).toBe(120);
-    expect(start).not.toHaveBeenCalled();
     expect(results().className).not.toMatch(/motion-filter/);
   });
 });
