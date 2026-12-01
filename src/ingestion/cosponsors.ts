@@ -50,6 +50,27 @@ export function billPageUrl(id: BillId): string {
   check(id);
   return `https://www.congress.gov/bill/${ordinal(id.congress)}-congress/${labels[id.type][1]}/${id.number}`;
 }
+/** Compares whole parsed URLs, so a prefix, lookalike host, port or extra path never matches. */
+const sameUrl = (value: string | null, expected: string) => {
+  try { return value !== null && new URL(value).href === new URL(expected).href; } catch { return false; }
+};
+/**
+ * True when a bill-support item's ID, its public bill page and its API captures (the bill, plus each
+ * list page its recorded supporters need) all name the same bill. The page itself is never captured.
+ */
+export function hasBillSupportCaptures(vote: Pick<Vote, 'id' | 'kind' | 'source'>, supporters: number, sources: readonly SourceCapture[]): boolean {
+  const match = vote.kind === 'cosponsorship' && /^cosponsor-([1-9]\d*)-([a-z]+)-([1-9]\d*)$/.exec(vote.id);
+  if (!match) return false;
+  const id = { congress: Number(match[1]), type: match[2], number: Number(match[3]) };
+  const required: string[] = [];
+  try {
+    if (!sameUrl(vote.source, billPageUrl(id))) return false;
+    required.push(billApiUrl(id));
+    // One supporter is the sponsor, who is not in the cosponsor list.
+    for (let offset = 0; offset === 0 || offset < supporters - 1; offset += PAGE) required.push(cosponsorsApiUrl(id, offset));
+  } catch { return false; }
+  return required.every(url => sources.some(s => s.kind === 'votes' && sameUrl(s.url, url)));
+}
 
 function sponsorship(value: unknown, date: string | undefined): Sponsorship {
   const row = object(value);
