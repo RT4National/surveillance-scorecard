@@ -131,8 +131,54 @@ This is the critical path. Commands are in [DATA-PIPELINE](DATA-PIPELINE.md).
 1. Import the dataset as a draft with `demo: true` and check the per-member impact preview.
 2. Have the second identity review the draft, then publish it.
 3. Inspect the grade distribution on real evidence. It informs the real rubric decision.
-4. Exercise pointer rollback, rebase after a competing publish, and the corrections queue (corrections are disabled in the UI while `demo: true`; test them through the API).
+4. Exercise pointer rollback, rebase after a competing publish, and corrections. A valid correction for a demo publication must return 403 through the API and add nothing to the queue. Test the queue in [local D1](#test-the-corrections-queue-locally). Never mark placeholder data as live to test it.
 5. Save a second copy of the dataset as a draft with `demo: false`, and never review or publish it. `demo: true` skips the live-source checks in `worker/validation.ts` (official host, matching source capture, fictional-ID refusal). Draft creation and save run the same validation, so this exercises those checks without exposing a placeholder publication that has no fictional-data banner. There is no draft delete endpoint; leave it unreviewed and label its summary `PLACEHOLDER-validation-only`.
+
+### Test the corrections queue locally
+
+Use a new, empty directory and invented records. The fixture sets `demo: false`, so never load it into a remote database. Keep `--local` on every Wrangler command below: `--env staging` only turns on open staff mode.
+
+1. Create the local database.
+
+   ```sh
+   FIXTURE_DIR="$(mktemp -d)"
+   npx wrangler d1 migrations apply DB --local --env staging --persist-to "$FIXTURE_DIR/d1"
+   ```
+
+2. Generate the fixture from the fictional members and votes. The command prints the IDs for step 4. Then load it.
+
+   ```sh
+   node --import tsx --input-type=module > "$FIXTURE_DIR/fixture.sql" <<'EOF'
+   import { demoDataset } from "./src/data/demo-dataset.ts";
+   import { createPublicationScoring } from "./src/core/publication-scores.ts";
+   import { digest } from "./worker/validation.ts";
+
+   const id = "synthetic-corrections-test";
+   const createdAt = new Date().toISOString();
+   const dataset = { ...demoDataset, id, demo: false };
+   const publication = {
+     id, createdAt, publishedBy: "synthetic-fixture", previousId: null,
+     summary: "Synthetic corrections test", digest: await digest(dataset),
+     dataset, scoring: await createPublicationScoring(dataset),
+   };
+   const sql = (value) => `'${value.replaceAll("'", "''")}'`;
+   console.log(`INSERT INTO drafts(id,dataset,summary,status,author,reviewer,updated_at) VALUES(${sql(id)},${sql(JSON.stringify(dataset))},${sql(publication.summary)},'review','fixture','fixture-reviewer',${sql(createdAt)});`);
+   console.log(`INSERT INTO publications(id,draft_id,snapshot,created_at) VALUES(${sql(id)},${sql(id)},${sql(JSON.stringify(publication))},${sql(createdAt)});`);
+   console.error(JSON.stringify({ publicationId: id, memberId: dataset.records[0].memberId, voteId: dataset.records[0].voteId }));
+   EOF
+   npx wrangler d1 execute DB --local --env staging --persist-to "$FIXTURE_DIR/d1" --file "$FIXTURE_DIR/fixture.sql"
+   ```
+
+3. Start the Worker.
+
+   ```sh
+   npm run build
+   npx wrangler dev --local --env staging --persist-to "$FIXTURE_DIR/d1"
+   ```
+
+4. Send `POST /scorecard/api/corrections` to the local address twice, with the printed IDs and a `message` of 10 to 4000 characters. Each must return 201.
+5. Open `/scorecard/editor` at the local address. In **Reader corrections**, resolve one and dismiss the other. Check both statuses.
+6. Stop the Worker and delete `$FIXTURE_DIR`.
 
 ## 5. Staging qualification
 
