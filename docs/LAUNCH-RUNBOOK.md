@@ -75,10 +75,44 @@ Deploys use Wrangler; account and D1 operations use the Cloudflare CLI ([`cf`](h
    node --import tsx scripts/ingestion/portrait-thumbnails.mjs public/scorecard/portraits
    ```
 
-   ```sh
-   npx wrangler deploy --dry-run --env staging
-   npx wrangler deploy --env staging
-   ```
+   To upgrade the existing staging deployment, follow these steps in order. This version's publications list and publish step fail without `0004_publication_changelog.sql`, so migrate before deploying. Stop if a step fails.
+
+   1. Back up D1 to a protected operator location.
+
+      ```sh
+      npx wrangler d1 export surveillance-scorecard-staging --remote --env staging --output <PATH>
+      ```
+
+   2. List pending migrations. A database last migrated before this version lists `0003_staged_roster.sql` and `0004_publication_changelog.sql`. If any other migration is listed, review it before you continue.
+
+      ```sh
+      npx wrangler d1 migrations list surveillance-scorecard-staging --remote --env staging
+      ```
+
+   3. Apply every pending migration, including `0003_staged_roster.sql` and `0004_publication_changelog.sql`. Then list again; nothing should be pending.
+
+      ```sh
+      npx cf d1 migrations apply <STAGING_DATABASE_ID> --dir migrations
+      npx wrangler d1 migrations list surveillance-scorecard-staging --remote --env staging
+      ```
+
+   4. Confirm that `publications.change_reasons` exists. The query returns a count. If the column is missing, it fails with `no such column: change_reasons`.
+
+      ```sh
+      npx wrangler d1 execute surveillance-scorecard-staging --remote --env staging --command "SELECT COUNT(change_reasons) FROM publications"
+      ```
+
+   5. Build and deploy.
+
+      ```sh
+      npm run build
+      npx wrangler deploy --dry-run --env staging
+      npx wrangler deploy --env staging
+      ```
+
+   6. Check that `GET /scorecard/api/publications` returns 200 and lists the existing publications. Then check that `/scorecard/archive` loads them.
+
+   The previous Worker is expected to keep working after the migrations, but it stores no change reasons for anything it publishes. This was tested only in local SQLite, not D1.
 
 ## 3. Real data
 
@@ -112,7 +146,7 @@ This is the critical path. Commands are in [DATA-PIPELINE](DATA-PIPELINE.md).
 ## 6. Launch
 
 1. **Clear placeholders.** Replace every step 0 placeholder with an approved decision and pass the `PLACEHOLDER-` grep gate. Build the launch dataset from staged artifacts with `demo: false`.
-2. **Production database.**
+2. **Production database (first deploy only).** For an upgrade, skip this step; step 3 backs up the database before migrating it.
 
    ```sh
    npx cf d1 migrations apply <PRODUCTION_DATABASE_ID> --dir migrations
@@ -122,10 +156,44 @@ This is the critical path. Commands are in [DATA-PIPELINE](DATA-PIPELINE.md).
 
    Check the portrait thumbnails first, as for staging (`portrait-thumbnails.mjs public/scorecard/portraits --check`).
 
-   ```sh
-   npx wrangler deploy --dry-run --env production
-   npx wrangler deploy --env production
-   ```
+   Follow these steps in order for the first deploy and every upgrade. After step 2 above, a first deploy should have no pending migrations and no publications. This version's publications list and publish step fail without `0004_publication_changelog.sql`, so migrate before deploying. Stop if a step fails.
+
+   1. Back up D1 to a protected operator location.
+
+      ```sh
+      npx wrangler d1 export surveillance-scorecard-production --remote --env production --output <PATH>
+      ```
+
+   2. List pending migrations. A database last migrated before this version lists `0003_staged_roster.sql` and `0004_publication_changelog.sql`. If any other migration is listed, review it before you continue.
+
+      ```sh
+      npx wrangler d1 migrations list surveillance-scorecard-production --remote --env production
+      ```
+
+   3. Apply every pending migration, including `0003_staged_roster.sql` and `0004_publication_changelog.sql`. Then list again; nothing should be pending.
+
+      ```sh
+      npx cf d1 migrations apply <PRODUCTION_DATABASE_ID> --dir migrations
+      npx wrangler d1 migrations list surveillance-scorecard-production --remote --env production
+      ```
+
+   4. Confirm that `publications.change_reasons` exists. The query returns a count. If the column is missing, it fails with `no such column: change_reasons`.
+
+      ```sh
+      npx wrangler d1 execute surveillance-scorecard-production --remote --env production --command "SELECT COUNT(change_reasons) FROM publications"
+      ```
+
+   5. Build and deploy.
+
+      ```sh
+      npm run build
+      npx wrangler deploy --dry-run --env production
+      npx wrangler deploy --env production
+      ```
+
+   6. Check that `GET /scorecard/api/publications` returns 200 and lists the existing publications. Then check that `/scorecard/archive` loads them.
+
+   The previous Worker is expected to keep working after the migrations, but it stores no change reasons for anything it publishes. This was tested only in local SQLite, not D1.
 
 4. **Route.** Route only `restorethe4th.com/scorecard` and `restorethe4th.com/scorecard/*` to the Worker.
 5. **Publish.** Publish the first reviewed publication through the editor, then rerun the step 5 API checks against production.
