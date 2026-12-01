@@ -321,7 +321,9 @@ describe("Staff editing workflow", () => {
       fireEvent.change(screen.getByLabelText(/^Bill number/), {
         target: { value: "H.R. 2" },
       });
-      fireEvent.click(screen.getByRole("button", { name: "Read bill support" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Read bill support" }),
+      );
       return (await screen.findByRole("button", {
         name: "Add reviewed bill support to draft",
       })) as HTMLButtonElement;
@@ -352,6 +354,141 @@ describe("Staff editing workflow", () => {
     add = await read();
     expect(sent.asOf).toBe("2026-09-01");
     expect(add.disabled).toBe(false);
+  });
+  it("keeps bill details when the same bill is read again, but not for another bill", async () => {
+    const original = vi.mocked(fetch).getMockImplementation()!;
+    let fail = false;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (!String(input).endsWith("/stage/bill-support"))
+        return original(input, init);
+      if (fail)
+        return Response.json({ error: "Source offline" }, { status: 502 });
+      const { bill, asOf } = JSON.parse(String(init?.body));
+      const number = bill.replace(/\D/g, "");
+      const id = `cosponsor-119-hr-${number}`;
+      return Response.json({
+        id,
+        kind: "cosponsorship",
+        chamber: "House",
+        date: "2025-01-03",
+        bill,
+        officialTitle: `Example bill ${number}`,
+        source: `https://www.congress.gov/bill/119th-congress/house-bill/${number}`,
+        records: [
+          {
+            memberId: members[0].id,
+            voteId: id,
+            outcome: "Yes",
+            partyAtVote: "Democratic",
+          },
+        ],
+        sources: [
+          {
+            url: `https://www.congress.gov/bill/119th-congress/house-bill/${number}/cosponsors`,
+            retrievedAt: "2026-09-01T00:00:00Z",
+            sha256: "0".repeat(64),
+            bytes: 1,
+          },
+        ],
+        warnings: [],
+        cutoff: asOf,
+        supporters: [
+          { memberId: members[0].id, role: "cosponsor", date: "2025-01-06" },
+        ],
+        leftOut: 0,
+      });
+    });
+    const addName = "Add reviewed bill support to draft";
+    const addButton = () =>
+      screen.findByRole<HTMLButtonElement>("button", { name: addName });
+    const submit = () =>
+      fireEvent.click(
+        screen.getByRole("button", { name: "Read bill support" }),
+      );
+    const type = (bill: string) =>
+      fireEvent.change(screen.getByLabelText(/^Bill number/), {
+        target: { value: bill },
+      });
+    const form = async () => (await addButton()).closest("form")!;
+    const values = async () =>
+      Object.fromEntries(new FormData(await form()).entries());
+    const details = {
+      title: "Short name",
+      administration: "Example",
+      presidentParty: "Republican",
+      reformVote: "No",
+      weight: "2.5",
+      topic: "Privacy",
+      rationale: "It matters.",
+    };
+    const blank = {
+      title: "Example bill 3",
+      administration: "",
+      reformVote: "",
+      presidentParty: "",
+      weight: "1",
+      topic: "",
+      rationale: "",
+    };
+
+    render(<EditorPage dataset={fixture} />);
+    await openDraft();
+    fireEvent.change(screen.getByLabelText("Congress number"), {
+      target: { value: "119" },
+    });
+    type("H.R. 2");
+    submit();
+    const review = await form();
+    for (const [name, value] of Object.entries(details))
+      fireEvent.change(review.querySelector(`[name="${name}"]`)!, {
+        target: { value },
+      });
+
+    fireEvent.change(screen.getByLabelText("Raw scorecard data (JSON)"), {
+      target: { value: JSON.stringify({ ...raw(), asOf: "2026-09-01" }) },
+    });
+    // The old read stays blocked until it is read again, even with details kept.
+    expect((await addButton()).disabled).toBe(true);
+    submit();
+    await waitFor(async () => expect((await addButton()).disabled).toBe(false));
+    expect(await values()).toEqual(details);
+
+    fail = true;
+    submit();
+    await screen.findByRole("alert");
+    expect(screen.queryByRole("button", { name: addName })).toBeNull();
+    fail = false;
+    submit();
+    expect(await values()).toEqual(details);
+
+    // Retyping the same bill number keeps them too.
+    type("H.R. 22");
+    type("H.R. 2");
+    submit();
+    expect(await values()).toEqual(details);
+
+    type("H.R. 3");
+    submit();
+    expect(await values()).toEqual(blank);
+    type("H.R. 2");
+    submit();
+    expect(await values()).toEqual({ ...blank, title: "Example bill 2" });
+
+    const again = await form();
+    for (const [name, value] of Object.entries(details))
+      fireEvent.change(again.querySelector(`[name="${name}"]`)!, {
+        target: { value },
+      });
+    fireEvent.click(await addButton());
+    await waitFor(() =>
+      expect(
+        raw().votes.some((v: { id: string }) => v.id === "cosponsor-119-hr-2"),
+      ).toBe(true),
+    );
+    // Adding the bill finishes it, so its details are not offered again.
+    type("H.R. 2");
+    submit();
+    expect(await values()).toEqual({ ...blank, title: "Example bill 2" });
   });
   describe("impact preview starting point", () => {
     const [a, b] = [votes[2], votes[3]];
