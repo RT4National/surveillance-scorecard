@@ -30,7 +30,7 @@ function check(id: BillId): BillId {
   if (!Number.isSafeInteger(id.congress) || id.congress < 93 || !Number.isSafeInteger(id.number) || id.number <= 0 || !labels[id.type]) throw new Error('Invalid bill identity');
   return id;
 }
-function day(value: unknown): string {
+export function day(value: unknown): string {
   const text = requiredString(value).slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(text) || new Date(`${text}T00:00:00Z`).toISOString().slice(0, 10) !== text) throw new Error(`Invalid date ${String(value)}`);
   return text;
@@ -117,17 +117,24 @@ export type BillSupportStage = CosponsorshipVote & {
   records: RecordEntry[];
   sources: SourceCapture[];
   warnings: string[];
+  /** Inclusive evidence cutoff applied to the records. These three fields are for review, not publication. */
+  cutoff: string;
+  supporters: Pick<Supporter, 'memberId' | 'role' | 'date'>[];
+  /** Current sign-ons dated after the cutoff. */
+  leftOut: number;
 };
-export function cosponsorshipItem(bill: BillInfo, cosponsors: readonly Sponsorship[], options: { signedBefore?: string }) {
+export function cosponsorshipItem(bill: BillInfo, cosponsors: readonly Sponsorship[], options: { signedBefore?: string; signedThrough?: string }) {
   const id = `cosponsor-${bill.congress}-${bill.type}-${bill.number}`;
-  if (options.signedBefore !== undefined) day(options.signedBefore);
+  const { signedBefore, signedThrough } = options;
+  if (signedBefore !== undefined) day(signedBefore);
+  if (signedThrough !== undefined) day(signedThrough);
   const current = cosponsors.filter(c => !c.withdrawn);
   if (current.some(c => c.memberId === bill.sponsor.memberId)) throw new Error('The sponsor is also listed as a cosponsor');
   const all: Supporter[] = [
     { memberId: bill.sponsor.memberId, role: 'sponsor', date: bill.introducedDate, original: true, party: bill.sponsor.party },
     ...current.map(c => ({ memberId: c.memberId, role: 'cosponsor' as const, date: c.date, original: c.original, party: c.party })),
   ];
-  const late = options.signedBefore ? all.filter(s => s.date >= options.signedBefore!) : [];
+  const late = all.filter(s => (signedBefore !== undefined && s.date >= signedBefore) || (signedThrough !== undefined && s.date > signedThrough));
   const supporters: Supporter[] = [], records: RecordEntry[] = [], withheld: (Supporter & { reason: string })[] = [];
   for (const s of all.filter(s => !late.includes(s))) {
     let partyAtVote;

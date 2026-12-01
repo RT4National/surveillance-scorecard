@@ -378,10 +378,11 @@ export function EditorPage({ dataset }: { dataset?: Dataset }) {
           stageBillSupport={
             session?.open
               ? undefined
-              : (bill, congress) =>
+              : (bill, congress, asOf) =>
                   call<BillSupportStage>("stage/bill-support", "POST", {
                     bill,
                     congress,
+                    asOf,
                   })
           }
           stageRollcall={

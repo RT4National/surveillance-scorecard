@@ -14,6 +14,18 @@ export function unmatchedRollcallMembers(
   );
 }
 
+/** The draft's evidence cutoff as a date. Evidence on that date is included. */
+export const evidenceCutoff = ({ asOf }: Pick<Dataset, "asOf">) =>
+  asOf.slice(0, 10);
+
+/** Why staged bill support cannot be added, or "" when it can. Roll-call ballots are fixed. */
+export function billSupportBlocked(dataset: Dataset, stage: EvidenceStage) {
+  if (!("kind" in stage)) return "";
+  if (stage.cutoff !== evidenceCutoff(dataset))
+    return "The evidence cutoff changed. Read bill support again.";
+  return stage.records.length ? "" : "No support by the evidence cutoff.";
+}
+
 export function addReviewedRollcall(
   dataset: Dataset,
   stage: EvidenceStage,
@@ -21,6 +33,8 @@ export function addReviewedRollcall(
 ): Dataset {
   if (dataset.votes.some(({ id }) => id === stage.id))
     throw new Error("This item is already in the draft.");
+  const blocked = billSupportBlocked(dataset, stage);
+  if (blocked) throw new Error(blocked);
   const missing = unmatchedRollcallMembers(dataset, stage);
   if (missing.length)
     throw new Error(

@@ -278,6 +278,79 @@ describe("Staff editing workflow", () => {
     fireEvent.change(field, { target: { value: "" } });
     expect(raw().members[0].contactUrl).toBeUndefined();
   });
+  it("imports bill support through the draft cutoff and rechecks it before adding", async () => {
+    const original = vi.mocked(fetch).getMockImplementation()!;
+    let sent: Record<string, unknown> = {};
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (!String(input).endsWith("/stage/bill-support"))
+        return original(input, init);
+      sent = JSON.parse(String(init?.body));
+      return Response.json({
+        id: "cosponsor-119-hr-2",
+        kind: "cosponsorship",
+        chamber: "House",
+        date: "2025-01-03",
+        bill: "H.R. 2",
+        officialTitle: "Example bill",
+        source: "https://www.congress.gov/bill/119th-congress/house-bill/2",
+        records: [
+          {
+            memberId: members[0].id,
+            voteId: "cosponsor-119-hr-2",
+            outcome: "Yes",
+            partyAtVote: "Democratic",
+          },
+        ],
+        sources: [],
+        warnings: [],
+        cutoff: sent.asOf,
+        supporters: [
+          { memberId: members[0].id, role: "cosponsor", date: "2025-01-06" },
+        ],
+        leftOut: 4,
+      });
+    });
+    render(<EditorPage dataset={fixture} />);
+    await openDraft();
+    const read = async () => {
+      fireEvent.change(screen.getByLabelText("Congress number"), {
+        target: { value: "119" },
+      });
+      fireEvent.change(screen.getByLabelText(/^Bill number/), {
+        target: { value: "H.R. 2" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Read bill support" }));
+      return (await screen.findByRole("button", {
+        name: "Add reviewed bill support to draft",
+      })) as HTMLButtonElement;
+    };
+    let add = await read();
+    expect(sent).toEqual({ bill: "H.R. 2", congress: 119, asOf: fixture.asOf });
+    expect(add.disabled).toBe(false);
+    expect(
+      screen.getByText(`Cutoff ${fixture.asOf} · 4 later sign-ons left out`),
+    ).toBeTruthy();
+    const cells = within(
+      screen.getByRole("table", { name: "Sign-on dates" }),
+    ).getAllByRole("row")[1];
+    expect(cells.textContent).toBe(`${members[0].name}Cosponsor2025-01-06`);
+
+    const edited = { ...raw(), asOf: "2026-09-01" };
+    fireEvent.change(screen.getByLabelText("Raw scorecard data (JSON)"), {
+      target: { value: JSON.stringify(edited) },
+    });
+    add = screen.getByRole("button", {
+      name: "Add reviewed bill support to draft",
+    }) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+    expect(
+      screen.getByText("The evidence cutoff changed. Read bill support again."),
+    ).toBeTruthy();
+
+    add = await read();
+    expect(sent.asOf).toBe("2026-09-01");
+    expect(add.disabled).toBe(false);
+  });
   it("previews retirement and removes the item only after confirmation", async () => {
     render(<EditorPage dataset={fixture} />);
     await openDraft();

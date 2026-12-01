@@ -11,7 +11,7 @@ Open `/scorecard/staff` and sign in with your staff identity. Start a draft from
 
 ## Add bill support
 
-Open **Add bill support from Congress.gov** under **Votes to score**, and enter the Congress and bill number, such as **119** and **H.R. 2**. Read the bill, check the supporter count, and enter the editorial details. Choose **Yes** if sponsorship supports reform, or **No** if it counts against reform. The sponsor and current cosponsors receive records. Withdrawn cosponsors are excluded. Save and submit the draft through the same review process.
+Open **Add bill support from Congress.gov** under **Votes to score**, and enter the Congress and bill number, such as **119** and **H.R. 2**. Set the draft’s evidence cutoff first. Read the bill, check the supporter count and sign-on dates, and enter the editorial details. Choose **Yes** if sponsorship supports reform, or **No** if it counts against reform. The sponsor and current cosponsors who signed on by the cutoff date receive records. Later sign-ons are left out, and the import shows how many. Withdrawn cosponsors are excluded. With a past cutoff, support withdrawn since then cannot be reconstructed. If the cutoff changes before you add the item, read the bill again. If it changes after you add the item, the scorecard does not detect it: retire the item and import it again. Save and submit the draft through the same review process.
 
 ## Adjust or retire an item
 

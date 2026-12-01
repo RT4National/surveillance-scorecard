@@ -61,6 +61,11 @@ it("keeps bill support one-sided and uses the public bill page", () => {
     kind: "cosponsorship" as const,
     officialTitle: "Example bill",
     source: "https://www.congress.gov/bill/119th-congress/house-bill/2",
+    cutoff: demoDataset.asOf,
+    supporters: [
+      { memberId: member.id, role: "sponsor" as const, date: stage.date },
+    ],
+    leftOut: 3,
   };
   const draft = addReviewedRollcall(demoDataset, bill, editorial);
   expect(draft.votes.at(-1)).toMatchObject({
@@ -70,4 +75,33 @@ it("keeps bill support one-sided and uses the public bill page", () => {
   });
   expect(draft.records.at(-1)?.outcome).toBe("Yes");
   expect(draft.sources.at(-1)).toEqual(bill.sources[0]);
+  // Review details stay out of the published schema.
+  expect(Object.keys(draft.votes.at(-1)!).sort()).toEqual(
+    [
+      ...Object.keys(editorial),
+      "id",
+      "chamber",
+      "date",
+      "bill",
+      "source",
+      "kind",
+    ].sort(),
+  );
+  expect(Object.keys(draft).sort()).toEqual(Object.keys(demoDataset).sort());
+
+  for (const asOf of ["2025-06-01", "2026-09-08"])
+    expect(() =>
+      addReviewedRollcall({ ...demoDataset, asOf }, bill, editorial),
+    ).toThrow("evidence cutoff changed");
+  expect(() =>
+    addReviewedRollcall(demoDataset, { ...bill, records: [] }, editorial),
+  ).toThrow("No support by the evidence cutoff");
+  // A cutoff change does not affect a roll call, whose ballots are fixed.
+  expect(
+    addReviewedRollcall(
+      { ...demoDataset, asOf: "2025-06-01" },
+      stage,
+      editorial,
+    ).votes.at(-1)?.id,
+  ).toBe(stage.id);
 });

@@ -18,6 +18,7 @@ type PanelProps = {
   stageBillSupport?: (
     bill: string,
     congress: number,
+    asOf: string,
   ) => Promise<BillSupportStage>;
   loadRoster?: () => Promise<RosterRun>;
   stageRollcall?: (url: string) => Promise<RollcallStage>;

@@ -1,10 +1,14 @@
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import type { Dataset } from "../src/core/publication";
 import type { Vote } from "../src/core/types";
 import { demoDataset } from "../src/data/demo-dataset";
 import { addReviewedRollcall } from "../src/features/editor/rollcallDraft";
 import { stageBillSupport } from "./bill-intake";
 import { validateDataset } from "./validation";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 const sponsor = { bioguideId: "A000001", party: "D", fullName: "Sponsor" };
 const cosponsor = {
@@ -43,7 +47,7 @@ it("stages supporters and source captures with a header-only credential", async 
     .fn<typeof fetch>()
     .mockImplementation(async () => Response.json(bodies.shift()));
   const stage = await stageBillSupport(
-    { congress: 119, bill: "H.R. 2" },
+    { congress: 119, bill: "H.R. 2", asOf: "2025-06-01" },
     "fixture-key",
     fetcher,
   );
@@ -67,7 +71,11 @@ it("rejects a mismatch between the bill total and the cosponsor listing", async 
     .fn<typeof fetch>()
     .mockImplementation(async () => Response.json(bodies.shift()));
   await expect(
-    stageBillSupport({ congress: 119, bill: "HR2" }, "fixture-key", fetcher),
+    stageBillSupport(
+      { congress: 119, bill: "HR2", asOf: "2025-06-01" },
+      "fixture-key",
+      fetcher,
+    ),
   ).rejects.toMatchObject({ status: 502 });
 });
 
@@ -124,7 +132,7 @@ const unmatched = (id = "cosponsor-119-hr-2") =>
 async function importBill() {
   const bodies = pages();
   const stage = await stageBillSupport(
-    { congress: 119, bill: "H.R. 2" },
+    { congress: 119, bill: "H.R. 2", asOf: liveBase.asOf },
     "fixture-key",
     async () => Response.json(bodies.shift()),
   );
@@ -255,4 +263,64 @@ it("requires a list capture for every page the recorded cosponsors fill", async 
   expect(
     validateDataset({ ...large, sources: [...large.sources, next] }),
   ).toEqual([]);
+});
+
+async function stageThrough(asOf: unknown) {
+  const bodies = pages();
+  return stageBillSupport(
+    { congress: 119, bill: "H.R. 2", asOf },
+    "fixture-key",
+    async () => Response.json(bodies.shift()),
+  );
+}
+
+it("counts sign-ons on the cutoff date and leaves out later ones", async () => {
+  const before = await stageThrough("2025-01-05");
+  expect(before.records.map(({ memberId }) => memberId)).toEqual(["A000001"]);
+  expect(before.supporters).toHaveLength(1);
+  expect(before.leftOut).toBe(1);
+
+  const onCutoff = await stageThrough("2025-01-06");
+  expect(onCutoff.records.map(({ memberId }) => memberId)).toEqual([
+    "A000001",
+    "B000002",
+  ]);
+  expect(onCutoff).toMatchObject({
+    cutoff: "2025-01-06",
+    leftOut: 0,
+    supporters: [
+      { memberId: "A000001", role: "sponsor", date: "2025-01-03" },
+      { memberId: "B000002", role: "cosponsor", date: "2025-01-06" },
+    ],
+  });
+
+  // The sponsor counts from introduction. Withdrawn support never counts.
+  const beforeIntroduction = await stageThrough("2025-01-02");
+  expect(beforeIntroduction.records).toEqual([]);
+  expect(beforeIntroduction.leftOut).toBe(2);
+});
+
+it.each([undefined, null, "", "2025-02-30", "2025-6-1", "June 1, 2025", 20250601])(
+  "rejects the evidence cutoff %j before any request",
+  async (asOf) => {
+    const fetcher = vi.fn<typeof fetch>();
+    await expect(
+      stageBillSupport(
+        { congress: 119, bill: "H.R. 2", asOf },
+        "fixture-key",
+        fetcher,
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(fetcher).not.toHaveBeenCalled();
+  },
+);
+
+it("notes that support withdrawn since a past cutoff is unknown", async () => {
+  vi.useFakeTimers({ now: new Date("2025-03-01T12:00:00Z"), toFake: ["Date"] });
+  const note = "Support withdrawn since 2025-02-28 cannot be reconstructed.";
+  expect((await stageThrough("2025-02-28")).warnings).toContain(note);
+  for (const current of ["2025-03-01", "2025-03-02"])
+    expect((await stageThrough(current)).warnings.join()).not.toContain(
+      "reconstructed",
+    );
 });

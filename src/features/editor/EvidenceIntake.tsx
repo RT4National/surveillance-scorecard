@@ -3,6 +3,8 @@ import type { Dataset } from "../../core/publication";
 import type { Party, Vote } from "../../core/types";
 import {
   addReviewedRollcall,
+  billSupportBlocked,
+  evidenceCutoff,
   unmatchedRollcallMembers,
   type EvidenceStage,
 } from "./rollcallDraft";
@@ -14,7 +16,11 @@ export function EvidenceIntake({
   onAdd,
 }: {
   dataset: Dataset;
-  load: (value: string, congress: number) => Promise<EvidenceStage>;
+  load: (
+    value: string,
+    congress: number,
+    asOf: string,
+  ) => Promise<EvidenceStage>;
   mode: "rollcall" | "bill";
   onAdd: (draft: Dataset, voteId: string) => void;
 }) {
@@ -26,13 +32,16 @@ export function EvidenceIntake({
   const [error, setError] = useState("");
   const missing = stage ? unmatchedRollcallMembers(dataset, stage) : [];
   const duplicate = stage && dataset.votes.some(({ id }) => id === stage.id);
+  const blocked = stage ? billSupportBlocked(dataset, stage) : "";
   const fetchStage = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setStage(undefined);
     setError("");
     setBusy(true);
     try {
-      setStage(await load(url.trim(), Number(congress)));
+      setStage(
+        await load(url.trim(), Number(congress), evidenceCutoff(dataset)),
+      );
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -121,6 +130,47 @@ export function EvidenceIntake({
             {stage.chamber} · {stage.date} · {stage.records.length}{" "}
             {isBill ? "recorded supporters" : "recorded ballots"}
           </p>
+          {"kind" in stage && (
+            <>
+              <p>
+                {`Cutoff ${stage.cutoff} · ${stage.leftOut} later ${stage.leftOut === 1 ? "sign-on" : "sign-ons"} left out`}
+              </p>
+              <details className="editor-details">
+                <summary>Review sign-on dates</summary>
+                <div
+                  className="editor-scroll"
+                  role="region"
+                  aria-label="Sign-on dates"
+                  tabIndex={0}
+                >
+                  <table>
+                    <caption>Sign-on dates</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Legislator</th>
+                        <th scope="col">Role</th>
+                        <th scope="col">Signed on</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {stage.supporters.map(({ memberId, role, date }) => (
+                        <tr key={memberId}>
+                          <th scope="row">
+                            {dataset.members.find(({ id }) => id === memberId)
+                              ?.name ?? memberId}
+                          </th>
+                          <td>
+                            {role === "sponsor" ? "Sponsor" : "Cosponsor"}
+                          </td>
+                          <td>{date}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </details>
+            </>
+          )}
           {stage.warnings.map((warning) => (
             <p key={warning}>{warning}</p>
           ))}
@@ -130,6 +180,7 @@ export function EvidenceIntake({
               {missing.join(", ")}.
             </p>
           )}
+          {blocked && <p role="alert">{blocked}</p>}
           {duplicate && <p role="alert">This item is already in the draft.</p>}
           {stage.date > dataset.asOf && (
             <p>
@@ -195,7 +246,7 @@ export function EvidenceIntake({
               Why this item matters
               <textarea name="rationale" required />
             </label>
-            <button disabled={missing.length > 0 || duplicate}>
+            <button disabled={!!blocked || missing.length > 0 || duplicate}>
               {isBill
                 ? "Add reviewed bill support to draft"
                 : "Add reviewed roll call to draft"}
