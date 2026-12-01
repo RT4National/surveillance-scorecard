@@ -6,7 +6,8 @@ import {
   congressAlignmentCsv,
   minCongressItems,
 } from "../../core/congressTrends";
-import { percentLabel } from "../../core/copy";
+import { congressTrendCopy, percentLabel } from "../../core/copy";
+import { canDownloadPublication } from "../../core/dataExports";
 import type { Publication } from "../../core/publication";
 
 export function CongressTrends({
@@ -26,28 +27,22 @@ export function CongressTrends({
       className="congress-trends"
       aria-labelledby="congress-trends-title"
     >
-      <h2 id="congress-trends-title">Reform alignment by Congress</h2>
-      <p>
-        Shares count scored actions in the publication. Changes can reflect
-        different agendas, turnover in the observed members, and which party
-        held the presidency.
-      </p>
-      <p>
-        Each Congress needs at least {minCongressItems} scored items for a
-        comparison.
-      </p>
+      <h2 id="congress-trends-title">{congressTrendCopy.title}</h2>
+      <p>{congressTrendCopy.basis}</p>
+      <p>{congressTrendCopy.limits(minCongressItems)}</p>
       <ol className="series-points">
         {rows.map((row) => (
           <li key={row.congress}>
             <h3>{congressLabel(row.congress)}</h3>
             <p>
-              {row.presidents.join(" / ")} White House at recorded actions ·{" "}
-              {row.items} scored items
+              {row.presidents.join(" / ")} White House at roll calls ·{" "}
+              {row.items} scored roll {row.items === 1 ? "call" : "calls"}
             </p>
             <p>
-              {row.participants} members with scored actions
+              {row.participants} {row.participants === 1 ? "member" : "members"}{" "}
+              with scored roll-call votes
               {row.entered !== null &&
-                ` · ${row.entered} new to the sample, ${row.left} absent since the previous Congress`}
+                ` · ${row.entered} new to this sample, ${row.left} absent since the previous Congress`}
             </p>
             {row.sparse ? (
               <p>
@@ -73,8 +68,8 @@ export function CongressTrends({
                     <strong>{label}</strong>
                     {" · "}
                     {percent === null
-                      ? "No scored actions"
-                      : `${percentLabel(percent)} aligned · ${counts.aligned} of ${counts.actions}`}
+                      ? "No scored roll-call votes"
+                      : `${percentLabel(percent)} for reform · ${counts.aligned} of ${counts.actions}`}
                     {percent !== null && (
                       <div className="series-track" aria-hidden="true">
                         <div
@@ -90,18 +85,20 @@ export function CongressTrends({
           </li>
         ))}
       </ol>
-      <button
-        type="button"
-        onClick={() =>
-          download(
-            `congress-alignment-${publication.id}.csv`,
-            congressAlignmentCsv(rows, publication.id),
-            "text/csv;charset=utf-8",
-          )
-        }
-      >
-        Download Congress alignment CSV
-      </button>
+      {canDownloadPublication(publication) && (
+        <button
+          type="button"
+          onClick={() =>
+            download(
+              `congress-vote-share-${publication.id}.csv`,
+              congressAlignmentCsv(rows, publication, location.origin),
+              "text/csv;charset=utf-8",
+            )
+          }
+        >
+          Download Congress vote share CSV
+        </button>
+      )}
     </section>
   );
 }

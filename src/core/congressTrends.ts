@@ -1,5 +1,6 @@
 import { congressNumber } from "./congress";
-import { percentLabel } from "./copy";
+import { congressTrendCopy, percentLabel } from "./copy";
+import { attributionRows, exportAttribution } from "./dataExports";
 import type { Publication } from "./publication";
 import { toCsv } from "./research";
 import { isPublishable } from "./publication";
@@ -19,6 +20,11 @@ export interface CongressAlignment {
   sparse: boolean;
 }
 
+/**
+ * Roll calls only. Cosponsorship items record supporters and never opponents, so counting them
+ * would move the share and pass the minimum without any votes. Member scores still include them.
+ * Counts each vote once. The weighted "reform alignment" score comes only from scoring.ts.
+ */
 export function congressAlignment(
   publication: Publication,
 ): CongressAlignment[] {
@@ -35,6 +41,7 @@ export function congressAlignment(
   >();
   const voteCongress = new Map<string, number>();
   for (const vote of publication.dataset.votes) {
+    if (vote.kind === "cosponsorship") continue;
     const congress = congressNumber(vote.date);
     if (congress === null || vote.date > publication.dataset.asOf) continue;
     voteCongress.set(vote.id, congress);
@@ -92,25 +99,38 @@ export function alignmentShare(count: AlignmentCount) {
 
 export function congressAlignmentCsv(
   rows: CongressAlignment[],
-  publicationId: string,
+  publication: Publication,
+  origin: string,
 ) {
   return toCsv([
+    [congressTrendCopy.title],
+    ["Publication", publication.id, "Dataset", publication.dataset.id],
+    ...attributionRows(
+      exportAttribution(
+        publication.dataset,
+        publication.id,
+        origin,
+        undefined,
+        publication.createdAt,
+      ),
+    ),
+    ["Note", congressTrendCopy.basis],
     [
       "Publication",
       "Congress",
-      "White House parties at actions",
-      "Scored items",
-      "Observed members",
-      "New to scored sample",
-      "Absent from scored sample",
+      "White House parties at roll calls",
+      "Scored roll calls",
+      "Members with scored roll-call votes",
+      "New to roll-call sample",
+      "Absent from roll-call sample",
       "Evidence status",
-      "Own-party actions",
-      "Own-party aligned",
-      "Own-party share",
-      "Other-party actions",
-      "Other-party aligned",
-      "Other-party share",
-      "Overall share",
+      "Own-party roll-call votes",
+      "Own-party votes for reform",
+      "Own-party share for reform",
+      "Other-party roll-call votes",
+      "Other-party votes for reform",
+      "Other-party share for reform",
+      "Overall share for reform",
     ],
     ...rows.map((row) => {
       const share = (count: AlignmentCount) => {
@@ -118,7 +138,7 @@ export function congressAlignmentCsv(
         return row.sparse || value === null ? "" : percentLabel(value);
       };
       return [
-        publicationId,
+        publication.id,
         row.congress,
         row.presidents.join(" / "),
         row.items,

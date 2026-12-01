@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { percentLabel } from "../../core/copy";
+import { percentLabel, seriesTrendCopy } from "../../core/copy";
 import { publicationUrl } from "../../core/navigation";
 import type { ReformCounts, SeriesTrend } from "../../core/seriesTrends";
 import { useSeenOnce } from "./motion";
@@ -17,15 +17,21 @@ function ResultBar({
       <div>
         {party && <strong>{party} · </strong>}
         {value === null
-          ? "No ballots cast"
-          : `${percentLabel(value)} for reform · ${counts.forReform} of ${counts.cast} ballots`}
+          ? counts.didNotVote
+            ? seriesTrendCopy.noYesOrNo
+            : seriesTrendCopy.noRecords
+          : seriesTrendCopy.share(
+              percentLabel(value),
+              counts.forReform,
+              counts.cast,
+            )}
       </div>
       {value !== null && (
         <div className="series-track" aria-hidden="true">
           <div className="motion-fill" style={{ width: `${value}%` }} />
         </div>
       )}
-      {party && <small>{counts.didNotVote} did not vote</small>}
+      {party && <small>{seriesTrendCopy.didNotVote(counts.didNotVote)}</small>}
     </div>
   );
 }
@@ -47,9 +53,7 @@ export function SeriesTrends({
       aria-labelledby="series-trends-title"
     >
       <div className="series-heading">
-        <h2 id="series-trends-title">
-          How Congress voted on repeated reform questions
-        </h2>
+        <h2 id="series-trends-title">{seriesTrendCopy.title}</h2>
         <label>
           <input
             type="checkbox"
@@ -59,6 +63,7 @@ export function SeriesTrends({
           Split by party
         </label>
       </div>
+      <p>{seriesTrendCopy.basis}</p>
       {series.map((item) => (
         <section key={item.id}>
           <h3>
@@ -87,12 +92,14 @@ export function SeriesTrends({
                   <ResultBar counts={point.total} />
                 )}
                 {split && !point.total.cast && !point.total.didNotVote && (
-                  <p>No ballots recorded.</p>
+                  <p>{seriesTrendCopy.noRecords}</p>
                 )}
-                <small>
-                  {point.total.didNotVote} did not vote · {point.notInOffice}{" "}
-                  not in office
-                </small>
+                {point.total.cast + point.total.didNotVote + point.notInOffice >
+                  0 && (
+                  <small>
+                    {`${seriesTrendCopy.didNotVote(point.total.didNotVote)} · ${seriesTrendCopy.notInOffice(point.notInOffice)}`}
+                  </small>
+                )}
               </li>
             ))}
           </ol>
