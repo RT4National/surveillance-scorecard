@@ -4,6 +4,8 @@ import { createPublicationScoring } from "./publication-scores";
 import type { Publication } from "./publication";
 import { congressAlignment, congressAlignmentCsv } from "./congressTrends";
 
+const origin = "https://scorecard.example";
+
 it("uses frozen scored actions, shows observed turnover, and exports the same figures", async () => {
   const [a, b, c] = demoDataset.members;
   const template = demoDataset.votes[0];
@@ -82,7 +84,7 @@ it("uses frozen scored actions, shows observed turnover, and exports the same fi
     own: { actions: 1, aligned: 1 },
     other: { actions: 1, aligned: 0 },
   });
-  expect(congressAlignmentCsv(rows, p.id)).toContain(
+  expect(congressAlignmentCsv(rows, p, origin)).toContain(
     '"published","119","Republican","1","2","1","1","Too few votes","1","1","","1","0","",""',
   );
   expect(
@@ -184,9 +186,9 @@ it("never passes the minimum or shows a share for a Congress with only cosponsor
   const records = bills.map((vote) => record(0, vote.id));
   const only = await reviewed(bills, records);
   expect(congressAlignment(only).filter((row) => !row.sparse)).toEqual([]);
-  expect(congressAlignmentCsv(congressAlignment(only), only.id)).not.toContain(
-    "%",
-  );
+  expect(
+    congressAlignmentCsv(congressAlignment(only), only, origin),
+  ).not.toContain("%");
   // The same five items pass as roll calls, so it is their kind that keeps them out.
   const rolls = bills.map((vote) => ({ ...vote, kind: "rollcall" as const }));
   expect(congressAlignment(await reviewed(rolls, records))[0]).toMatchObject({
@@ -198,8 +200,10 @@ it("never passes the minimum or shows a share for a Congress with only cosponsor
 it("labels the CSV columns as roll calls", async () => {
   const roll = item("roll-1");
   const p = await reviewed([roll], [record(0, roll.id)]);
-  const csv = congressAlignmentCsv(congressAlignment(p), p.id);
-  expect(csv).toContain('"Scored roll calls","Members with scored roll-call votes"');
+  const csv = congressAlignmentCsv(congressAlignment(p), p, origin);
+  expect(csv).toContain(
+    '"Scored roll calls","Members with scored roll-call votes"',
+  );
   expect(csv).not.toMatch(/actions|Scored items/);
 });
 
@@ -214,7 +218,7 @@ it("counts votes equally and does not call the share alignment", async () => {
   );
   // The weighted score is 50%; this share is 4 of 5 and must not borrow the score's name.
   expect(p.scoring!.scores[demoDataset.members[0].id].value).toBe(50);
-  const csv = congressAlignmentCsv(congressAlignment(p), p.id);
+  const csv = congressAlignmentCsv(congressAlignment(p), p, origin);
   expect(csv).toContain('"5","4","80%"');
   expect(csv).not.toMatch(/align/i);
   expect(csv).toContain("Share of votes cast for reform, by Congress");
@@ -237,7 +241,7 @@ it("keeps the scorer's split for Independents and says where they count", async 
     own: { actions: 0, aligned: 0 },
     other: { actions: 2, aligned: 2 },
   });
-  expect(congressAlignmentCsv(rows, p.id)).toContain(
+  expect(congressAlignmentCsv(rows, p, origin)).toContain(
     "Independents count as other-party.",
   );
 });

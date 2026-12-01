@@ -22,6 +22,7 @@ it("renders chart shares and exports exactly the chart's Congress rows", async (
     ...demoDataset,
     id: "reviewed",
     demo: false,
+    reuseLicence: "CC-BY-4.0",
     members: [member],
     votes,
     records: votes.map((vote) => ({
@@ -52,9 +53,7 @@ it("renders chart shares and exports exactly the chart's Congress rows", async (
   ).toBeTruthy();
   expect(screen.getByText(/Each vote counts equally\./)).toBeTruthy();
   expect(document.body.textContent).not.toMatch(/align/i);
-  expect(
-    screen.getByText(/Independents count as other-party\./),
-  ).toBeTruthy();
+  expect(screen.getByText(/Independents count as other-party\./)).toBeTruthy();
   expect(screen.getByRole("heading", { name: "119th Congress" })).toBeTruthy();
   expect(screen.getByText(/Roll-call votes only\./)).toBeTruthy();
   expect(
@@ -69,16 +68,31 @@ it("renders chart shares and exports exactly the chart's Congress rows", async (
   );
   expect(download).toHaveBeenCalledWith(
     "congress-vote-share-archive.csv",
-    congressAlignmentCsv(congressAlignment(p), p.id),
+    expect.stringContaining('"Licence","CC BY 4.0"'),
     "text/csv;charset=utf-8",
   );
+  expect(download).toHaveBeenCalledWith(
+    "congress-vote-share-archive.csv",
+    congressAlignmentCsv(congressAlignment(p), p, location.origin),
+    "text/csv;charset=utf-8",
+  );
+  expect(download.mock.calls[0][1]).toContain(
+    `Publication archive (2026-11-27), ${location.origin}/scorecard/research?publication=archive`,
+  );
+  // Without a confirmed licence the chart stays and the download goes.
+  rerender(
+    <CongressTrends
+      publication={{ ...p, dataset: { ...dataset, reuseLicence: undefined } }}
+      download={download}
+    />,
+  );
+  expect(screen.getByRole("heading", { name: "119th Congress" })).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
   rerender(
     <CongressTrends
       publication={{ ...p, dataset: { ...dataset, demo: true } }}
       download={download}
     />,
   );
-  expect(
-    screen.queryByRole("heading", { name: /by Congress$/ }),
-  ).toBeNull();
+  expect(screen.queryByRole("heading", { name: /by Congress$/ })).toBeNull();
 });

@@ -1,5 +1,6 @@
 import { congressNumber } from "./congress";
 import { congressTrendCopy, percentLabel } from "./copy";
+import { attributionRows, exportAttribution } from "./dataExports";
 import type { Publication } from "./publication";
 import { toCsv } from "./research";
 import { isPublishable } from "./publication";
@@ -98,10 +99,21 @@ export function alignmentShare(count: AlignmentCount) {
 
 export function congressAlignmentCsv(
   rows: CongressAlignment[],
-  publicationId: string,
+  publication: Publication,
+  origin: string,
 ) {
   return toCsv([
     [congressTrendCopy.title],
+    ["Publication", publication.id, "Dataset", publication.dataset.id],
+    ...attributionRows(
+      exportAttribution(
+        publication.dataset,
+        publication.id,
+        origin,
+        undefined,
+        publication.createdAt,
+      ),
+    ),
     ["Note", congressTrendCopy.basis],
     [
       "Publication",
@@ -126,7 +138,7 @@ export function congressAlignmentCsv(
         return row.sparse || value === null ? "" : percentLabel(value);
       };
       return [
-        publicationId,
+        publication.id,
         row.congress,
         row.presidents.join(" / "),
         row.items,

@@ -7,6 +7,7 @@ import {
   minCongressItems,
 } from "../../core/congressTrends";
 import { congressTrendCopy, percentLabel } from "../../core/copy";
+import { canDownloadPublication } from "../../core/dataExports";
 import type { Publication } from "../../core/publication";
 
 export function CongressTrends({
@@ -38,9 +39,8 @@ export function CongressTrends({
               {row.items} scored roll {row.items === 1 ? "call" : "calls"}
             </p>
             <p>
-              {row.participants}{" "}
-              {row.participants === 1 ? "member" : "members"} with scored
-              roll-call votes
+              {row.participants} {row.participants === 1 ? "member" : "members"}{" "}
+              with scored roll-call votes
               {row.entered !== null &&
                 ` · ${row.entered} new to this sample, ${row.left} absent since the previous Congress`}
             </p>
@@ -85,18 +85,20 @@ export function CongressTrends({
           </li>
         ))}
       </ol>
-      <button
-        type="button"
-        onClick={() =>
-          download(
-            `congress-vote-share-${publication.id}.csv`,
-            congressAlignmentCsv(rows, publication.id),
-            "text/csv;charset=utf-8",
-          )
-        }
-      >
-        Download Congress vote share CSV
-      </button>
+      {canDownloadPublication(publication) && (
+        <button
+          type="button"
+          onClick={() =>
+            download(
+              `congress-vote-share-${publication.id}.csv`,
+              congressAlignmentCsv(rows, publication, location.origin),
+              "text/csv;charset=utf-8",
+            )
+          }
+        >
+          Download Congress vote share CSV
+        </button>
+      )}
     </section>
   );
 }

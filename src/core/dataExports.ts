@@ -57,7 +57,7 @@ export function exportAttribution(
   };
 }
 
-function attributionRows(meta: ReturnType<typeof exportAttribution>) {
+export function attributionRows(meta: ReturnType<typeof exportAttribution>) {
   return [
     ["Licence", meta.licence, meta.licenceUrl ?? ""],
     ["Citation", meta.citation],
