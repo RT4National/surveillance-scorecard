@@ -8,7 +8,9 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { percentLabel } from "../../core/copy";
 import { EditorPage } from "./EditorPage";
+import { itemImpact } from "./itemImpact";
 import { dataset, members, votes, records } from "../../data/demo";
 import { rubric, scoreMember } from "../../core/scoring";
 import { createHash, webcrypto } from "node:crypto";
@@ -350,6 +352,204 @@ describe("Staff editing workflow", () => {
     add = await read();
     expect(sent.asOf).toBe("2026-09-01");
     expect(add.disabled).toBe(false);
+  });
+  describe("impact preview starting point", () => {
+    const [a, b] = [votes[2], votes[3]];
+    const pick = (id: string) =>
+      fireEvent.change(screen.getByLabelText("Choose a vote"), {
+        target: { value: id },
+      });
+    const weigh = (name: "Less" | "Normal" | "More") =>
+      fireEvent.click(
+        within(
+          screen.getByRole("group", { name: "How much should it count?" }),
+        ).getByRole("button", { name }),
+      );
+    const impact = () => screen.queryByText(/Per-legislator impact/);
+    const expectStart = (id: string, weight: number) => {
+      const current: typeof fixture = raw();
+      const before = {
+        ...current,
+        votes: current.votes.map((v) => (v.id === id ? { ...v, weight } : v)),
+      };
+      const label = (s: { grade: string; value: number | null }) =>
+        s.value === null
+          ? "Not graded"
+          : `${s.grade} · ${percentLabel(s.value)}`;
+      const table = screen.getByRole("table", {
+        name: "Grades and alignment for this draft change",
+        hidden: true,
+      });
+      expect(
+        [...table.querySelectorAll("tbody tr")].map((row) =>
+          [...row.children].map((cell) => cell.textContent),
+        ),
+      ).toEqual(
+        itemImpact(before, current, id).map((row) => [
+          row.name,
+          label(row.before),
+          label(row.after),
+        ]),
+      );
+    };
+
+    it("keeps each item's original values while staff edit others", async () => {
+      render(<EditorPage dataset={fixture} />);
+      await openDraft();
+      pick(a.id);
+      weigh("More");
+      expectStart(a.id, 1);
+      pick(b.id);
+      weigh("More");
+      expectStart(b.id, 1);
+      pick(a.id);
+      weigh("Less");
+      expectStart(a.id, 1);
+      weigh("Normal");
+      expect(impact()).toBeNull();
+      pick(b.id);
+      expectStart(b.id, 1);
+    });
+
+    it("clears the preview when an item returns to its original values", async () => {
+      render(<EditorPage dataset={fixture} />);
+      await openDraft();
+      pick(a.id);
+      weigh("More");
+      pick(b.id);
+      weigh("More");
+      pick(a.id);
+      weigh("Normal");
+      expect(impact()).toBeNull();
+    });
+
+    it("survives a tab change and resets when changes are discarded", async () => {
+      render(<EditorPage dataset={fixture} />);
+      await openDraft();
+      pick(a.id);
+      weigh("More");
+      openTab("Review & publish");
+      openTab("Votes to score");
+      pick(a.id);
+      weigh("Less");
+      expectStart(a.id, 1);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Discard unsaved changes" }),
+      );
+      expect(raw().votes[2].weight).toBe(1);
+      expect(impact()).toBeNull();
+    });
+
+    it("resets when the draft is saved, but not when saving fails", async () => {
+      let fails = true;
+      const original = vi.mocked(fetch).getMockImplementation()!;
+      vi.mocked(fetch).mockImplementation(async (input, init) => {
+        if (init?.method !== "PUT") return original(input, init);
+        if (fails)
+          return Response.json({ error: "Save refused" }, { status: 422 });
+        draft = { ...draft, dataset: JSON.parse(String(init.body)).dataset };
+        return Response.json({ id: draft.id });
+      });
+      render(<EditorPage dataset={fixture} />);
+      await openDraft();
+      pick(a.id);
+      weigh("More");
+      const save = screen.getByRole("button", { name: "Save draft" });
+      fireEvent.click(save);
+      await screen.findByText("Save refused");
+      expectStart(a.id, 1);
+
+      fails = false;
+      fireEvent.click(save);
+      await screen.findByText(/^Draft saved/);
+      expect(raw().votes[2].weight).toBe(2);
+      expect(impact()).toBeNull();
+      weigh("Less");
+      expectStart(a.id, 2);
+    });
+
+    it("resets when another draft is opened or started", async () => {
+      const other = structuredClone({
+        ...draft,
+        id: "draft-2",
+        summary: "Other draft",
+      });
+      other.dataset.votes[2].weight = 2;
+      const corrected = structuredClone(fixture);
+      corrected.votes[2].weight = 0.5;
+      const original = vi.mocked(fetch).getMockImplementation()!;
+      vi.mocked(fetch).mockImplementation(async (input, init) => {
+        const path = String(input);
+        if (path.endsWith("/drafts")) return Response.json([draft, other]);
+        if (path.endsWith("/drafts/draft-2")) return Response.json(other);
+        if (path.includes("/publications/"))
+          return Response.json({
+            id: "pub-1",
+            dataset: corrected,
+            digest: createHash("sha256")
+              .update(JSON.stringify(corrected))
+              .digest("hex"),
+          });
+        return original(input, init);
+      });
+      render(<EditorPage dataset={fixture} />);
+      await openDraft();
+      pick(a.id);
+      weigh("More");
+      await openDraft(/Other draft/);
+      await screen.findByDisplayValue("Other draft");
+      pick(a.id);
+      expect(impact()).toBeNull();
+      weigh("Less");
+      expectStart(a.id, 2);
+
+      await waitFor(() =>
+        expect(
+          screen.getByRole<HTMLButtonElement>("button", {
+            name: "Start a new draft",
+          }).disabled,
+        ).toBe(false),
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Start a new draft" }),
+      );
+      pick(a.id);
+      expect(impact()).toBeNull();
+      weigh("More");
+      expectStart(a.id, 1);
+
+      openTab("History");
+      fireEvent.change(
+        screen.getByLabelText("ID of the published version to correct"),
+        { target: { value: "pub-1" } },
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Start a correction draft" }),
+      );
+      await screen.findByText(/copied into a new, unsaved correction draft/);
+      openTab("Votes to score");
+      pick(a.id);
+      expect(impact()).toBeNull();
+      weigh("Normal");
+      expectStart(a.id, 0.5);
+    });
+
+    it("starts a new item from its values before the first scoring edit", async () => {
+      render(<EditorPage dataset={fixture} />);
+      await openDraft();
+      fireEvent.click(screen.getByRole("button", { name: "Add a vote" }));
+      const added = raw().votes.at(-1).id;
+      const noRecords = () =>
+        screen.queryByText("No legislators have a record on this item.");
+      expect(noRecords()).toBeNull();
+      weigh("More");
+      pick(a.id);
+      weigh("More");
+      pick(added);
+      expect(noRecords()).toBeTruthy();
+      weigh("Normal");
+      expect(noRecords()).toBeNull();
+    });
   });
   it("previews retirement and removes the item only after confirmation", async () => {
     render(<EditorPage dataset={fixture} />);

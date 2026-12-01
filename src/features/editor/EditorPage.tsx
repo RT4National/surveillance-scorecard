@@ -12,6 +12,7 @@ import {
   ScorecardDataDetails,
   VotesPanel,
 } from "./StructuredEditor";
+import { scoringStart } from "./itemImpact";
 import {
   auditActionLabel,
   draftStatusLabel,
@@ -96,6 +97,9 @@ export function EditorPage({ dataset }: { dataset?: Dataset }) {
   const [drafts, setDrafts] = useState<DraftSummary[]>([]);
   const [active, setActive] = useState<Draft | null>(null);
   const [text, setText] = useState("");
+  // Kept here so impact previews survive tab changes. Every load, save, discard or new draft
+  // resets it. Edits, raw data changes and imported files do not.
+  const [start, setStart] = useState(() => scoringStart(undefined));
   const [summary, setSummary] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -160,6 +164,7 @@ export function EditorPage({ dataset }: { dataset?: Dataset }) {
   const select = (d: Draft) => {
     setActive(d);
     setText(JSON.stringify(d.dataset, null, 2));
+    setStart(scoringStart(d.dataset));
     setSummary(d.summary);
   };
   const loadDraft = async (id: string) => {
@@ -372,6 +377,8 @@ export function EditorPage({ dataset }: { dataset?: Dataset }) {
           key={active?.id}
           dataset={preview}
           onChange={setDataset}
+          scoringStart={start}
+          onScoringStartChange={setStart}
           loadRoster={
             session?.open ? undefined : () => call<RosterRun>("stage/roster")
           }
@@ -500,6 +507,7 @@ export function EditorPage({ dataset }: { dataset?: Dataset }) {
                 onClick={() => {
                   setActive(null);
                   setSummary("");
+                  setStart(scoringStart(comparisonDataset));
                   setText(
                     comparisonDataset
                       ? JSON.stringify(comparisonDataset, null, 2)
@@ -911,6 +919,7 @@ export function EditorPage({ dataset }: { dataset?: Dataset }) {
                       void run(async () => {
                         const p = await loadArchivedPublication(cloneId);
                         setActive(null);
+                        setStart(scoringStart(p.dataset));
                         setText(
                           JSON.stringify(
                             {

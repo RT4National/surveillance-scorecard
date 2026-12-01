@@ -1,6 +1,23 @@
 import type { Dataset } from "../../core/publication";
 import { groupByMember } from "../../core/publication-index";
 import { scoreMember } from "../../core/scoring";
+import type { Vote } from "../../core/types";
+
+/** Each item's scoring fields, by vote ID, when the draft was last loaded, started or saved. */
+export type ScoringStart = ReadonlyMap<
+  string,
+  Pick<Vote, "reformVote" | "weight">
+>;
+
+/** Accepts unchecked data: a saved draft may be malformed until staff fix it. */
+export function scoringStart(dataset: Dataset | undefined): ScoringStart {
+  const votes = Array.isArray(dataset?.votes) ? dataset.votes : [];
+  return new Map(
+    votes
+      .filter(Boolean)
+      .map(({ id, reformVote, weight }) => [id, { reformVote, weight }]),
+  );
+}
 
 export function itemImpact(before: Dataset, after: Dataset, voteId: string) {
   const affected = new Set(

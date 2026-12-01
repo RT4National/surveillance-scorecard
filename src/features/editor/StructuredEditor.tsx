@@ -3,6 +3,7 @@ import { removeVoteFromSeries } from "../../core/voteSeries";
 import { RosterIntake } from "./RosterIntake";
 import type { RosterRun } from "../../ingestion/members";
 import { ItemImpactPreview } from "./ItemImpactPreview";
+import type { ScoringStart } from "./itemImpact";
 import { useId, useState } from "react";
 import type { Dataset } from "../../core/publication";
 import type { Member, Outcome, Party, Rubric, Vote } from "../../core/types";
@@ -15,6 +16,8 @@ import { importanceLabel, importanceOptions } from "./plain";
 type PanelProps = {
   dataset: Dataset;
   onChange: (d: Dataset) => void;
+  scoringStart: ScoringStart;
+  onScoringStartChange: (start: ScoringStart) => void;
   stageBillSupport?: (
     bill: string,
     congress: number,
@@ -36,6 +39,8 @@ const partyOptions = (
 export function VotesPanel({
   dataset: d,
   onChange,
+  scoringStart: start,
+  onScoringStartChange: onStartChange,
   stageRollcall,
   stageBillSupport,
 }: PanelProps) {
@@ -43,8 +48,6 @@ export function VotesPanel({
   const [recordMember, setRecordMember] = useState("");
   const [outcome, setOutcome] = useState<Outcome>("Yes");
   const [party, setParty] = useState<Party>("Democratic");
-  const [previousPosition, setPreviousPosition] =
-    useState<Pick<Vote, "id" | "reformVote" | "weight">>();
   const [retiringId, setRetiringId] = useState("");
   const topicsId = useId();
   const v = d.votes.find((v) => v.id === voteId) ?? d.votes[0];
@@ -57,22 +60,24 @@ export function VotesPanel({
     patch: Partial<Pick<Vote, "reformVote" | "weight">>,
   ) => {
     if (!v) return;
-    setPreviousPosition((previous) =>
-      previous?.id === v.id
-        ? previous
-        : { id: v.id, reformVote: v.reformVote, weight: v.weight },
-    );
+    // Items added since the draft was loaded start from their first scoring edit.
+    if (!start.has(v.id))
+      onStartChange(
+        new Map(start).set(v.id, {
+          reformVote: v.reformVote,
+          weight: v.weight,
+        }),
+      );
     vote(patch);
   };
+  const original = v && start.get(v.id);
   const beforeEdit =
-    v &&
-    previousPosition?.id === v.id &&
-    (previousPosition.weight !== v.weight ||
-      previousPosition.reformVote !== v.reformVote)
+    original &&
+    (original.weight !== v.weight || original.reformVote !== v.reformVote)
       ? {
           ...d,
           votes: d.votes.map((item) =>
-            item.id === v.id ? { ...item, ...previousPosition } : item,
+            item.id === v.id ? { ...item, ...original } : item,
           ),
         }
       : null;
@@ -478,6 +483,10 @@ export function VotesPanel({
                 className="editor-danger"
                 onClick={() => {
                   onChange(afterRetirement);
+                  // If the item is imported again, it starts from its new values.
+                  const rest = new Map(start);
+                  rest.delete(v.id);
+                  onStartChange(rest);
                   setRetiringId("");
                   setVoteId("");
                 }}
@@ -703,7 +712,10 @@ export function GradingRulesPanel({ dataset: d, onChange }: PanelProps) {
 }
 
 /** Developer tools: identity and classification of the scorecard data. */
-export function ScorecardDataDetails({ dataset: d, onChange }: PanelProps) {
+export function ScorecardDataDetails({
+  dataset: d,
+  onChange,
+}: Pick<PanelProps, "dataset" | "onChange">) {
   return (
     <div className="structured-editor">
       <div className="editor-grid">
