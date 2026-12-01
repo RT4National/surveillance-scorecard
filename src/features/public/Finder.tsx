@@ -12,7 +12,7 @@ import {
 import type { Member } from "../../core/types";
 import { Avatar, Grade } from "./member";
 import { base, delegation, fmt, normalize } from "./helpers";
-import { useFilterClass } from "./motion";
+import { filterMotionLimit, useFilterClass } from "./motion";
 import { stateAbbreviation, stateFragment } from "../../core/states";
 
 const searchLimit = 10;
@@ -21,7 +21,7 @@ function Row({ member }: { member: Member }) {
   const { score, linkId } = useScorecard();
   const s = score(member);
   return (
-    <li>
+    <li data-filter-row="">
       <a
         className="finder-row"
         href={publicationUrl(`${base}/members/${member.id}`, linkId)}
@@ -65,12 +65,15 @@ function Group({ label, list }: { label: string; list: Member[] }) {
  */
 export function Finder({
   state,
+  rowState = state,
   onState,
   name,
   onName,
   level,
 }: {
   state: string;
+  /** The state of the result rows: an older one while they wait for a transition. */
+  rowState?: string;
   onState: (state: string) => void;
   name: string;
   onName: (name: string) => void;
@@ -82,20 +85,19 @@ export function Finder({
   const active = members.filter((m) => m.status === "active");
   const states = [...new Set(active.map((m) => m.state))].sort();
   const chosen = states.includes(state) ? state : "";
+  const listed = states.includes(rowState) ? rowState : "";
   const terms = normalize(name).split(/\s+/).filter(Boolean);
   const named = (m: Member) =>
     terms.every((t) => normalize(m.name).includes(t));
-  const list = chosen ? delegation(members, chosen).filter(named) : [];
+  const list = listed ? delegation(members, listed).filter(named) : [];
   const matches =
-    terms.length && !chosen
+    terms.length && !listed
       ? active.filter(named).sort((a, b) => a.name.localeCompare(b.name))
       : [];
   const Heading = level === 1 ? "h1" : "h2";
-  // Plan item 3.4: the results fade in briefly when the state or name changes.
-  const motion = useFilterClass(
-    `${chosen}|${name}`,
-    chosen ? list.length : Math.min(matches.length, searchLimit),
-  );
+  const rowCount = listed ? list.length : Math.min(matches.length, searchLimit);
+  // Older browsers use the shared enter-only animation.
+  const motion = useFilterClass(`${listed}|${name}`, rowCount);
   return (
     <section className="finder" aria-labelledby={`${id}-title`}>
       <Heading id={`${id}-title`}>{finderCopy.title}</Heading>
@@ -150,8 +152,11 @@ export function Finder({
           {finderCopy.houseLink}
         </a>
       </p>
-      <div className={`finder-results ${motion}`.trim()}>
-        {terms.length > 0 && !chosen && (
+      <div
+        className={`finder-results ${motion}`.trim()}
+        data-filter-list={rowCount <= filterMotionLimit ? "" : undefined}
+      >
+        {terms.length > 0 && !listed && (
           <>
             <h3>
               {finderHeading(finderCopy.matches, matches.length)}
@@ -166,10 +171,10 @@ export function Finder({
             </ul>
           </>
         )}
-        {chosen && (
+        {listed && (
           <>
             <p className="finder-chosen">
-              <strong>{chosen}</strong> ·{" "}
+              <strong>{listed}</strong> ·{" "}
               <button
                 type="button"
                 className="link-button"

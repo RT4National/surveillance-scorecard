@@ -1,4 +1,7 @@
+import type { RosterRun } from "../../ingestion/members";
+import type { BillSupportStage } from "../../ingestion/cosponsors";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import type { RollcallStage } from "../../ingestion/rollcalls";
 import type { Dataset, Publication } from "../../core/publication";
 import { defaultGradeBands, scoreMember } from "../../core/scoring";
 import { publishedScore } from "../../core/publication-scores";
@@ -9,6 +12,7 @@ import {
   ScorecardDataDetails,
   VotesPanel,
 } from "./StructuredEditor";
+import { scoringStart } from "./itemImpact";
 import {
   auditActionLabel,
   draftStatusLabel,
@@ -92,7 +96,12 @@ export function EditorPage({ dataset }: { dataset?: Dataset }) {
   const [stagingName, setStagingName] = useState(readStagingName);
   const [drafts, setDrafts] = useState<DraftSummary[]>([]);
   const [active, setActive] = useState<Draft | null>(null);
+  // Unsaved drafts have no ID, so this gives each new one its own forms.
+  const [newDrafts, setNewDrafts] = useState(0);
   const [text, setText] = useState("");
+  // Kept here so impact previews survive tab changes. Every load, save, discard or new draft
+  // resets it. Edits, raw data changes and imported files do not.
+  const [start, setStart] = useState(() => scoringStart(undefined));
   const [summary, setSummary] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -157,6 +166,7 @@ export function EditorPage({ dataset }: { dataset?: Dataset }) {
   const select = (d: Draft) => {
     setActive(d);
     setText(JSON.stringify(d.dataset, null, 2));
+    setStart(scoringStart(d.dataset));
     setSummary(d.summary);
   };
   const loadDraft = async (id: string) => {
@@ -365,7 +375,31 @@ export function EditorPage({ dataset }: { dataset?: Dataset }) {
             new draft to make further changes.
           </p>
         )}
-        <Panel dataset={preview} onChange={setDataset} />
+        <Panel
+          key={active?.id ?? `new-${newDrafts}`}
+          dataset={preview}
+          onChange={setDataset}
+          scoringStart={start}
+          onScoringStartChange={setStart}
+          loadRoster={
+            session?.open ? undefined : () => call<RosterRun>("stage/roster")
+          }
+          stageBillSupport={
+            session?.open
+              ? undefined
+              : (bill, congress, asOf) =>
+                  call<BillSupportStage>("stage/bill-support", "POST", {
+                    bill,
+                    congress,
+                    asOf,
+                  })
+          }
+          stageRollcall={
+            session?.open
+              ? undefined
+              : (url) => call<RollcallStage>("stage/rollcall", "POST", { url })
+          }
+        />
       </fieldset>
     );
 
@@ -474,7 +508,9 @@ export function EditorPage({ dataset }: { dataset?: Dataset }) {
                 disabled={busy}
                 onClick={() => {
                   setActive(null);
+                  setNewDrafts((count) => count + 1);
                   setSummary("");
+                  setStart(scoringStart(comparisonDataset));
                   setText(
                     comparisonDataset
                       ? JSON.stringify(comparisonDataset, null, 2)
@@ -678,14 +714,20 @@ export function EditorPage({ dataset }: { dataset?: Dataset }) {
                         <summary>
                           See every grade that changes ({changed.length})
                         </summary>
-                        <div className="editor-scroll">
-                          <table aria-label="Grade changes">
+                        <div
+                          className="editor-scroll"
+                          role="region"
+                          aria-label="Grade changes"
+                          tabIndex={0}
+                        >
+                          <table>
+                            <caption>Grade changes</caption>
                             <thead>
                               <tr>
-                                <th>Legislator</th>
-                                <th>Live grade</th>
-                                <th>Draft grade</th>
-                                <th>Change</th>
+                                <th scope="col">Legislator</th>
+                                <th scope="col">Live grade</th>
+                                <th scope="col">Draft grade</th>
+                                <th scope="col">Change</th>
                               </tr>
                             </thead>
                             <tbody>
@@ -880,6 +922,7 @@ export function EditorPage({ dataset }: { dataset?: Dataset }) {
                       void run(async () => {
                         const p = await loadArchivedPublication(cloneId);
                         setActive(null);
+                        setStart(scoringStart(p.dataset));
                         setText(
                           JSON.stringify(
                             {
@@ -953,14 +996,20 @@ export function EditorPage({ dataset }: { dataset?: Dataset }) {
                 <h2>Activity log</h2>
                 {!audit.length && <p>No activity recorded yet.</p>}
                 {audit.length > 0 && (
-                  <div className="editor-scroll">
-                    <table aria-label="Activity log">
+                  <div
+                    className="editor-scroll"
+                    role="region"
+                    aria-label="Activity log"
+                    tabIndex={0}
+                  >
+                    <table>
+                      <caption>Activity log</caption>
                       <thead>
                         <tr>
-                          <th>When</th>
-                          <th>Who</th>
-                          <th>What</th>
-                          <th>Item</th>
+                          <th scope="col">When</th>
+                          <th scope="col">Who</th>
+                          <th scope="col">What</th>
+                          <th scope="col">Item</th>
                         </tr>
                       </thead>
                       <tbody>

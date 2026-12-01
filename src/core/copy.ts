@@ -137,6 +137,7 @@ export const splitCopy = {
   chipAll: "All",
   chipOwn: "Own-party president",
   chipOther: "Other-party president",
+  chipUnaligned: "Not aligned",
   sharedTopics: (n: number) => `Shared topics: ${n}`,
 } as const;
 
@@ -255,7 +256,6 @@ export function shortDate(value: string): string {
 export const updatedLabel = (date: string) => `Updated ${shortDate(date)}`;
 export const publicationNumberLabel = (n: number) => `Publication ${n}`;
 export const methodologyLinkLabel = "Methodology";
-export const newerVersionLabel = "Newer version available";
 
 /** One-line page heading above the finder. */
 export const heroCopy = {
@@ -268,6 +268,33 @@ export const heroCopy = {
  * minimum, so rounding down keeps the shown number inside the shown band (89.6 is a B, shown as 89%).
  */
 export const percentLabel = (n: number) => `${Math.floor(n)}%`;
+
+/** Public JSON download. The note is also a field in the file. */
+export const publicationExportCopy = {
+  label: "Cleaned publication export (JSON)",
+  note: "Cleaned export, not the digest-verified original.",
+} as const;
+
+/** Repeated-vote strip on the home page. Records can be incomplete, so nothing here is a result. */
+export const seriesTrendCopy = {
+  title: "Recorded ballots on repeated reform questions",
+  basis: "Recorded ballots, not official totals. Missing records are unknown.",
+  noRecords: "No recorded ballots",
+  noYesOrNo: "No recorded Yes or No votes",
+  share: (percent: string, forReform: number, cast: number) =>
+    `${percent} for reform · ${forReform} of ${cast} recorded ballots`,
+  didNotVote: (n: number) => `Recorded: ${n} did not vote`,
+  notInOffice: (n: number) => `${n} not in office`,
+} as const;
+
+/** Congress trend on the research page. At most two short lines of notes. */
+export const congressTrendCopy = {
+  title: "Share of votes cast for reform, by Congress",
+  basis:
+    "Roll-call votes only. Each vote counts equally. Independents count as other-party.",
+  limits: (minimum: number) =>
+    `Questions, members and presidents change between Congresses. Minimum: ${minimum} roll calls.`,
+} as const;
 
 /** Home count row: one compact filter link per category. */
 export const countRowLabel = "Filter by record";
@@ -290,6 +317,16 @@ export const browseAllLabel = (n: number) => `Browse all ${n}`;
 /** What the directory's roster columns mean. Methodology page only. */
 export const rosterNote =
   "Current party and chamber describe the roster in this publication, including the last recorded affiliation for former members. Historical date filters narrow vote evidence, not roster membership.";
+
+/**
+ * Demo datasets without sources are the fictional preview; others hold real records with placeholder
+ * scoring. Slim views (the publication index) carry `sourceCount` instead of the source captures.
+ */
+export const fictional = (dataset: {
+  demo: boolean;
+  sources: unknown[];
+  sourceCount?: number;
+}) => dataset.demo && !(dataset.sourceCount ?? dataset.sources.length);
 
 /** Site banner. Shown by the app and in the Worker's server-rendered first paint. */
 export const bannerCopy = {
@@ -327,6 +364,7 @@ export const profileCopy = {
     `${fictional ? "FICTIONAL LEGISLATOR" : "LEGISLATOR"} · ${status.toUpperCase()}`,
   alignment: (percent: string) => `${percent} reform alignment`,
   splitHeading: "Principles across presidencies",
+  compare: "Compare records",
   copyLink: "Copy profile link",
   memberships: "Committees & caucuses",
   noMemberships: "No current memberships listed",

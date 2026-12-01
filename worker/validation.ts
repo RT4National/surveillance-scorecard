@@ -1,5 +1,9 @@
+import { officialContactUrl } from "../src/core/contact";
+import { reuseLicences } from "../src/core/dataExports";
+import { validateVoteSeries } from "../src/core/voteSeries";
 import type { Dataset } from "../src/core/publication";
 import { validateRubric } from "../src/core/scoring";
+import { hasBillSupportCaptures } from "../src/ingestion/cosponsors";
 export function validateDataset(value: unknown): string[] {
   try {
     return checkDataset(value);
@@ -60,6 +64,13 @@ function checkDataset(value: unknown): string[] {
   );
   const members = new Map(d.members.map((m) => [m.id, m]));
   const votes = new Map(d.votes.map((v) => [v.id, v]));
+  errors.push(...validateVoteSeries(d.voteSeries, votes));
+  if (
+    d.reuseLicence !== undefined &&
+    (typeof d.reuseLicence !== "string" ||
+      !Object.hasOwn(reuseLicences, d.reuseLicence))
+  )
+    errors.push("Unknown data reuse licence.");
   const dateBoundary = (v: unknown, precision: string) =>
     typeof v === "string" &&
     (precision === "year"
@@ -136,6 +147,8 @@ function checkDataset(value: unknown): string[] {
       !m.committees.every(nonempty) ||
       !m.caucuses.every(nonempty) ||
       !Number.isInteger(m.since) ||
+      (m.contactUrl !== undefined &&
+        (!https(m.contactUrl) || !officialContactUrl(m.contactUrl))) ||
       (m.district !== undefined &&
         (!Number.isInteger(m.district) || m.district < 0)) ||
       (m.portrait !== undefined &&
@@ -159,6 +172,7 @@ function checkDataset(value: unknown): string[] {
       !["Democratic", "Republican", "Independent"].includes(v.presidentParty) ||
       typeof v.date !== "string" ||
       !Number.isFinite(Date.parse(v.date)) ||
+      (v.commonName !== undefined && !nonempty(v.commonName)) ||
       !["Yes", "No"].includes(v.reformVote) ||
       !Number.isFinite(v.weight) ||
       v.weight <= 0 ||
@@ -249,7 +263,18 @@ function checkDataset(value: unknown): string[] {
         errors.push(
           `Live vote needs an official congressional source: ${v.id}`,
         );
-      if (!d.sources.some((s) => s.kind === "votes" && s.url === v.source))
+      // API responses back bill support only under the stricter rule below.
+      const direct =
+        (v.kind !== "cosponsorship" || host !== "api.congress.gov") &&
+        d.sources.some((s) => s.kind === "votes" && s.url === v.source);
+      if (
+        !direct &&
+        !hasBillSupportCaptures(
+          v,
+          d.records.filter((r) => r.voteId === v.id).length,
+          d.sources,
+        )
+      )
         errors.push(`Live vote lacks a matching captured source: ${v.id}`);
     }
   if (

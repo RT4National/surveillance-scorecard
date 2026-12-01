@@ -18,6 +18,8 @@ npm run preview
 
 Open http://localhost:8787/scorecard/. The local-only seeder creates two immutable fictional publications for archive and comparison testing; it accepts no remote flag. To develop the frontend with hot reload, run `npm run dev` in a second terminal; Vite proxies the API to the local Worker.
 
+`npm run preview` passes `--var DEPLOYMENT_TIER:local` to `wrangler dev --local`. The value applies only to that session and is never saved, so a deploy cannot pick it up. Plain `wrangler dev --local` uses the checked-in `production` tier and refuses demo drafts. Never add `--remote` or `--tunnel` to the preview command, or put `DEPLOYMENT_TIER` in `.dev.vars` or `.env`.
+
 ```sh
 npm test
 npm run test:capacity

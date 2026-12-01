@@ -24,7 +24,7 @@ Constraints that apply even with placeholders:
 - **Two real sign-ins are required for step 4.** Review must be by a different identity than the editor (the server returns 403 otherwise), and placeholder addresses cannot sign in through Access. Map at least two real Access identities before the dry run.
 - **Staging datasets that use placeholder directions set `demo: true`.** Validation accepts real Bioguide IDs with `demo: true`. The UI then shows its fictional-data banner and disables corrections and AI questions. This keeps placeholder grades for real legislators from presenting as editorial positions.
 - **Never promote a placeholder dataset.** `reconcileRoster` carries the prior `demo` flag forward and the rubric version is frozen into every publication. Build the launch dataset from the staged artifacts, not by cloning a placeholder publication.
-- **Production gate:** `grep -rn --exclude=LAUNCH-RUNBOOK.md 'PLACEHOLDER-' cloudflare.config.ts wrangler.jsonc docs src <LAUNCH_DRAFT>.json` must return nothing before step 6. The launch draft JSON is where the rubric version and rationales live.
+- **Production gate:** `rg -n 'PLACEHOLDER-' cloudflare.config.ts wrangler.jsonc <LAUNCH_DRAFT>.json` must return nothing before step 6. The launch draft JSON is where the rubric version and rationales live. The Worker also rejects demo and placeholder drafts and rollback targets, and refuses staff access if open staging mode is enabled, unless `DEPLOYMENT_TIER` is exactly `staging` or `local`. Before each deploy, check the dry run: staging must show `staging`, production must show `production`, and production must not list `STAFF_OPEN_STAGING`.
 
 ## 1. Tooling and credentials
 
@@ -37,7 +37,7 @@ Deploys use Wrangler; account and D1 operations use the Cloudflare CLI ([`cf`](h
    npx wrangler login
    ```
 
-2. **Congress API key.** Locally it lives in the gitignored `.env.ingestion` (not `.env`, which Wrangler would load into the local Worker); run importers with `node --env-file=.env.ingestion`. It is set as the `CONGRESS_API_KEY` secret on `RT4National/surveillance-scorecard` for the daily ingestion workflow. The repository is public, so roster artifacts (official public data, never the key) are downloadable by any signed-in GitHub user for 14 days.
+2. **Congress API key.** Locally it lives in the gitignored `.env.ingestion` (not `.env`, which Wrangler would load into the local Worker); run importers with `node --env-file=.env.ingestion`. It is set as the `CONGRESS_API_KEY` secret on `RT4National/surveillance-scorecard` for the daily ingestion workflow. The repository is public, so roster artifacts (official public data, never the key) are downloadable by any signed-in GitHub user for 14 days. Configure scheduled D1 roster storage and staff intake using the [staff guide](STAFF-GUIDE.md).
 
 `cf` resource commands take database IDs, not names. Find commands with `cf cli search "<task>"`. It has no D1 export command, so backups use `wrangler d1 export`.
 
@@ -55,8 +55,8 @@ Deploys use Wrangler; account and D1 operations use the Cloudflare CLI ([`cf`](h
    npx cf d1 migrations apply <STAGING_DATABASE_ID> --dir migrations
    ```
 
-3. **Open staff mode (current staging setup).** `env.staging` sets `STAFF_OPEN_STAGING="true"`: anyone with the link can use `/scorecard/editor` under a self-chosen name (stored as `<name>@staging.invalid`, publisher role). The name is not authentication; it only keeps author and reviewer distinct. Open-mode drafts must be `demo: true`. `worker/staging-access.test.ts` fails if production config sets the flag. Remove the flag when Access is set up.
-4. **Set up Access (later).** Create a Cloudflare Access self-hosted application covering `/scorecard/editor*` and `/scorecard/api/staff/*`. In `env.staging`, set `ACCESS_ISSUER`, `ACCESS_AUDIENCE` and the placeholder `STAFF_ROLES` from step 0, with two real identities mapped.
+3. **Open staff mode (current staging setup).** `env.staging` sets `STAFF_OPEN_STAGING="true"`: anyone with the link can use `/scorecard/editor` under a self-chosen name (stored as `<name>@staging.invalid`, publisher role). The name is not authentication; it only keeps author and reviewer distinct. Open mode also needs `DEPLOYMENT_TIER="staging"`, which `env.staging` sets; without it, every staff request returns 503. Open-mode drafts must be `demo: true`. `worker/staging-access.test.ts` fails if production config sets the flag. Remove the flag when Access is set up.
+4. **Set up Access (later).** Create a Cloudflare Access self-hosted application covering `/scorecard/editor*`, `/scorecard/staff*` and `/scorecard/api/staff/*`. In `env.staging`, set `ACCESS_ISSUER`, `ACCESS_AUDIENCE` and the placeholder `STAFF_ROLES` from step 0, with two real identities mapped.
 5. **Verify.**
 
    ```sh
@@ -75,10 +75,44 @@ Deploys use Wrangler; account and D1 operations use the Cloudflare CLI ([`cf`](h
    node --import tsx scripts/ingestion/portrait-thumbnails.mjs public/scorecard/portraits
    ```
 
-   ```sh
-   npx wrangler deploy --dry-run --env staging
-   npx wrangler deploy --env staging
-   ```
+   To upgrade the existing staging deployment, follow these steps in order. This version's publications list and publish step fail without `0004_publication_changelog.sql`, so migrate before deploying. Stop if a step fails.
+
+   1. Back up D1 to a protected operator location.
+
+      ```sh
+      npx wrangler d1 export surveillance-scorecard-staging --remote --env staging --output <PATH>
+      ```
+
+   2. List pending migrations. A database last migrated before this version lists `0003_staged_roster.sql` and `0004_publication_changelog.sql`. If any other migration is listed, review it before you continue.
+
+      ```sh
+      npx wrangler d1 migrations list surveillance-scorecard-staging --remote --env staging
+      ```
+
+   3. Apply every pending migration, including `0003_staged_roster.sql` and `0004_publication_changelog.sql`. Then list again; nothing should be pending.
+
+      ```sh
+      npx cf d1 migrations apply <STAGING_DATABASE_ID> --dir migrations
+      npx wrangler d1 migrations list surveillance-scorecard-staging --remote --env staging
+      ```
+
+   4. Confirm that `publications.change_reasons` exists. The query returns a count. If the column is missing, it fails with `no such column: change_reasons`.
+
+      ```sh
+      npx wrangler d1 execute surveillance-scorecard-staging --remote --env staging --command "SELECT COUNT(change_reasons) FROM publications"
+      ```
+
+   5. Build and deploy.
+
+      ```sh
+      npm run build
+      npx wrangler deploy --dry-run --env staging
+      npx wrangler deploy --env staging
+      ```
+
+   6. Check that `GET /scorecard/api/publications` returns 200 and lists the existing publications. Then check that `/scorecard/archive` loads them.
+
+   The previous Worker is expected to keep working after the migrations, but it stores no change reasons for anything it publishes. This was tested only in local SQLite, not D1.
 
 ## 3. Real data
 
@@ -97,8 +131,54 @@ This is the critical path. Commands are in [DATA-PIPELINE](DATA-PIPELINE.md).
 1. Import the dataset as a draft with `demo: true` and check the per-member impact preview.
 2. Have the second identity review the draft, then publish it.
 3. Inspect the grade distribution on real evidence. It informs the real rubric decision.
-4. Exercise pointer rollback, rebase after a competing publish, and the corrections queue (corrections are disabled in the UI while `demo: true`; test them through the API).
+4. Exercise pointer rollback, rebase after a competing publish, and corrections. A valid correction for a demo publication must return 403 through the API and add nothing to the queue. Test the queue in [local D1](#test-the-corrections-queue-locally). Never mark placeholder data as live to test it.
 5. Save a second copy of the dataset as a draft with `demo: false`, and never review or publish it. `demo: true` skips the live-source checks in `worker/validation.ts` (official host, matching source capture, fictional-ID refusal). Draft creation and save run the same validation, so this exercises those checks without exposing a placeholder publication that has no fictional-data banner. There is no draft delete endpoint; leave it unreviewed and label its summary `PLACEHOLDER-validation-only`.
+
+### Test the corrections queue locally
+
+Use a new, empty directory and invented records. The fixture sets `demo: false`, so never load it into a remote database. Keep `--local` on every Wrangler command below: `--env staging` sets the staging tier and turns on open staff mode.
+
+1. Create the local database.
+
+   ```sh
+   FIXTURE_DIR="$(mktemp -d)"
+   npx wrangler d1 migrations apply DB --local --env staging --persist-to "$FIXTURE_DIR/d1"
+   ```
+
+2. Generate the fixture from the fictional members and votes. The command prints the IDs for step 4. Then load it.
+
+   ```sh
+   node --import tsx --input-type=module > "$FIXTURE_DIR/fixture.sql" <<'EOF'
+   import { demoDataset } from "./src/data/demo-dataset.ts";
+   import { createPublicationScoring } from "./src/core/publication-scores.ts";
+   import { digest } from "./worker/validation.ts";
+
+   const id = "synthetic-corrections-test";
+   const createdAt = new Date().toISOString();
+   const dataset = { ...demoDataset, id, demo: false };
+   const publication = {
+     id, createdAt, publishedBy: "synthetic-fixture", previousId: null,
+     summary: "Synthetic corrections test", digest: await digest(dataset),
+     dataset, scoring: await createPublicationScoring(dataset),
+   };
+   const sql = (value) => `'${value.replaceAll("'", "''")}'`;
+   console.log(`INSERT INTO drafts(id,dataset,summary,status,author,reviewer,updated_at) VALUES(${sql(id)},${sql(JSON.stringify(dataset))},${sql(publication.summary)},'review','fixture','fixture-reviewer',${sql(createdAt)});`);
+   console.log(`INSERT INTO publications(id,draft_id,snapshot,created_at) VALUES(${sql(id)},${sql(id)},${sql(JSON.stringify(publication))},${sql(createdAt)});`);
+   console.error(JSON.stringify({ publicationId: id, memberId: dataset.records[0].memberId, voteId: dataset.records[0].voteId }));
+   EOF
+   npx wrangler d1 execute DB --local --env staging --persist-to "$FIXTURE_DIR/d1" --file "$FIXTURE_DIR/fixture.sql"
+   ```
+
+3. Start the Worker.
+
+   ```sh
+   npm run build
+   npx wrangler dev --local --env staging --persist-to "$FIXTURE_DIR/d1"
+   ```
+
+4. Send `POST /scorecard/api/corrections` to the local address twice, with the printed IDs and a `message` of 10 to 4000 characters. Each must return 201.
+5. Open `/scorecard/editor` at the local address. In **Reader corrections**, resolve one and dismiss the other. Check both statuses.
+6. Stop the Worker and delete `$FIXTURE_DIR`.
 
 ## 5. Staging qualification
 
@@ -112,7 +192,7 @@ This is the critical path. Commands are in [DATA-PIPELINE](DATA-PIPELINE.md).
 ## 6. Launch
 
 1. **Clear placeholders.** Replace every step 0 placeholder with an approved decision and pass the `PLACEHOLDER-` grep gate. Build the launch dataset from staged artifacts with `demo: false`.
-2. **Production database.**
+2. **Production database (first deploy only).** For an upgrade, skip this step; step 3 backs up the database before migrating it.
 
    ```sh
    npx cf d1 migrations apply <PRODUCTION_DATABASE_ID> --dir migrations
@@ -122,11 +202,47 @@ This is the critical path. Commands are in [DATA-PIPELINE](DATA-PIPELINE.md).
 
    Check the portrait thumbnails first, as for staging (`portrait-thumbnails.mjs public/scorecard/portraits --check`).
 
-   ```sh
-   npx wrangler deploy --dry-run --env production
-   npx wrangler deploy --env production
-   ```
+   Follow these steps in order for the first deploy and every upgrade. After step 2 above, a first deploy should have no pending migrations and no publications. This version's publications list and publish step fail without `0004_publication_changelog.sql`, so migrate before deploying. Stop if a step fails.
+
+   1. Back up D1 to a protected operator location.
+
+      ```sh
+      npx wrangler d1 export surveillance-scorecard-production --remote --env production --output <PATH>
+      ```
+
+   2. List pending migrations. A database last migrated before this version lists `0003_staged_roster.sql` and `0004_publication_changelog.sql`. If any other migration is listed, review it before you continue.
+
+      ```sh
+      npx wrangler d1 migrations list surveillance-scorecard-production --remote --env production
+      ```
+
+   3. Apply every pending migration, including `0003_staged_roster.sql` and `0004_publication_changelog.sql`. Then list again; nothing should be pending.
+
+      ```sh
+      npx cf d1 migrations apply <PRODUCTION_DATABASE_ID> --dir migrations
+      npx wrangler d1 migrations list surveillance-scorecard-production --remote --env production
+      ```
+
+   4. Confirm that `publications.change_reasons` exists. The query returns a count. If the column is missing, it fails with `no such column: change_reasons`.
+
+      ```sh
+      npx wrangler d1 execute surveillance-scorecard-production --remote --env production --command "SELECT COUNT(change_reasons) FROM publications"
+      ```
+
+   5. Build and deploy.
+
+      ```sh
+      npm run build
+      npx wrangler deploy --dry-run --env production
+      npx wrangler deploy --env production
+      ```
+
+   6. Check that `GET /scorecard/api/publications` returns 200 and lists the existing publications. Then check that `/scorecard/archive` loads them.
+
+   The previous Worker is expected to keep working after the migrations, but it stores no change reasons for anything it publishes. This was tested only in local SQLite, not D1.
 
 4. **Route.** Route only `restorethe4th.com/scorecard` and `restorethe4th.com/scorecard/*` to the Worker.
 5. **Publish.** Publish the first reviewed publication through the editor, then rerun the step 5 API checks against production.
 6. **Back up.** Take a post-launch D1 export to a protected operator location.
+
+After staff confirm the data reuse licence, record it in the reviewed draft’s `reuseLicence` field. Supported values are `CC-BY-4.0`, `CC0-1.0`, and `ODbL-1.0`. Publishing that draft enables the new vote and publication downloads. Confirm the text and portrait reuse terms separately.
