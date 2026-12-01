@@ -113,7 +113,8 @@ function containsPlaceholder(value: unknown): boolean {
   while (pending.length) {
     const next = pending.pop();
     if (typeof next === "string") {
-      if (/placeholder-/i.test(next)) return true;
+      if (/placeholder-/i.test(next) || next.includes("PLACEHOLDER"))
+        return true;
     } else if (Array.isArray(next)) {
       for (const item of next) pending.push(item);
     } else if (next && typeof next === "object") {
@@ -139,6 +140,11 @@ function checkDataset(dataset: unknown, actor: Actor, env: Env) {
   )
     errors.push("Production requires reviewed evidence without placeholders.");
   return errors;
+}
+/** The publication list shows summaries to everyone, so production refuses placeholder text. */
+function checkSummary(summary: string, env: Env) {
+  if (env.DEPLOYMENT_TIER === "production" && containsPlaceholder(summary))
+    throw new HttpError(422, "Remove placeholder text from the summary.");
 }
 async function buildPublication(
   dataset: Dataset,
@@ -510,6 +516,7 @@ async function api(
       b.summary.length > 4000
     )
       throw new HttpError(400, "Summary must contain 1–4000 characters");
+    checkSummary(b.summary, env);
     const id = crypto.randomUUID();
     if (b.basePublicationId !== null && typeof b.basePublicationId !== "string")
       throw new HttpError(400, "Explicit basePublicationId required");
@@ -596,6 +603,7 @@ async function api(
         b.summary.length > 4000
       )
         throw new HttpError(400, "Summary must contain 1–4000 characters");
+      checkSummary(b.summary, env);
       const dataset = b.dataset as Dataset;
       const storedDataset = await encodeStoredJson(dataset, {
         id: dataset.id,
@@ -626,6 +634,7 @@ async function api(
       const errors = checkDataset(dataset, actor, env);
       if (errors.length)
         return json({ error: "Dataset validation failed", errors }, 422);
+      checkSummary(d.summary, env);
       try {
         const prospective = await buildPublication(
           dataset,
@@ -668,6 +677,7 @@ async function api(
       const errors = checkDataset(dataset, actor, env);
       if (errors.length)
         return json({ error: "Dataset validation failed", errors }, 422);
+      checkSummary(d.summary, env);
       const previous = d.base_publication_id
         ? await publication(env, d.base_publication_id)
         : null;
@@ -727,6 +737,7 @@ async function api(
         422,
         "Production requires reviewed evidence without placeholders.",
       );
+    checkSummary(target.summary, env);
     const r = await env.DB.prepare(
       "UPDATE current_publication SET publication_id=?,revision=revision+1,actor=?,reason=? WHERE singleton=1 AND revision=?",
     )

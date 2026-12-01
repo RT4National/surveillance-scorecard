@@ -899,6 +899,7 @@ describe("D1 editorial workflow", () => {
     ["after a tab", "Reviewed.\tplaceholder-direction"],
     ["after an underscore", "s_Placeholder-direction"],
     ["after a letter", "xPLACEHOLDER-direction"],
+    ["in capitals", "Bill support (PLACEHOLDER): unreviewed direction"],
   ])(
     "refuses a dataset placeholder %s at every production step",
     async (_position, rationale) => {
@@ -915,5 +916,25 @@ describe("D1 editorial workflow", () => {
     expect(await productionSteps(dataset, "Reviewed evidence")).toEqual(
       refused,
     );
+  });
+  it.each([
+    "PLACEHOLDER-validation-only",
+    "First line\nplaceholder-summary",
+    "PLACEHOLDER staging dry run 2026-11-30: real data, unreviewed directions",
+    "s_PLACEHOLDER summary",
+  ])(
+    "refuses the public summary %j at every production step",
+    async (summary) => {
+      // productionSteps also shows that each step still succeeds outside production.
+      expect(await productionSteps(reviewed, summary)).toEqual(refused);
+    },
+  );
+  it("accepts ordinary lower-case mentions of placeholders in a summary", async () => {
+    expect(
+      await productionSteps(
+        reviewed,
+        "Replaced placeholders with reviewed data",
+      ),
+    ).toEqual(accepted);
   });
 });
