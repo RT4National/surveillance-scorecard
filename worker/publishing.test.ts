@@ -293,6 +293,47 @@ describe("D1 editorial workflow", () => {
     expect(validateDataset({ ...fixture, demo: false })).not.toEqual([]);
     expect(validateDataset({ ...fixture, asOf: "2000-01-01" })).not.toEqual([]);
   });
+  it("accepts only official House and Senate contact links", () => {
+    const errors = (contactUrl: unknown) =>
+      validateDataset({
+        ...fixture,
+        members: [{ ...members[0], contactUrl }, ...fixture.members.slice(1)],
+      });
+    for (const url of [
+      "https://house.gov/representatives",
+      "https://example.house.gov/contact",
+      "https://www.example.senate.gov/contact/email-me",
+      "https://senate.gov:443/",
+      "https://EXAMPLE.Senate.gov/contact",
+    ])
+      expect(errors(url), url).toEqual([]);
+    for (const url of [
+      "https://house.gov.example.com/contact",
+      "https://senate.gov.example.com/contact",
+      "https://nothouse.gov/contact",
+      "https://example.nothouse.gov/contact",
+      "https://example-senate.gov/contact",
+      "https://example.com/house.gov",
+      "https://example.com?x=.house.gov",
+      "https://example.com#.house.gov",
+      "https://example.com\\@house.gov",
+      "https://house.gov@example.com/contact",
+      "https://user@example.house.gov/contact",
+      "https://user:secret@example.house.gov/contact",
+      "https://example.house.gov:8443/contact",
+      "https://.house.gov/contact",
+      "https://house.gov./contact",
+      "https://www.congress.gov/member/example",
+      "http://example.house.gov/contact",
+      "//example.house.gov/contact",
+      "javascript:alert(1)//.house.gov",
+      "",
+      null,
+    ])
+      expect(errors(url), String(url)).toContain(
+        `Invalid member ${members[0].id}`,
+      );
+  });
   it("accepts one-sided bill-support items and rejects malformed kinds or outcomes", () => {
     const item = {
       ...votes[0],

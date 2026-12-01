@@ -50,6 +50,23 @@ it("pins copied links and citations to the frozen publication", async () => {
       .getAttribute("href"),
   ).toBe(contact);
 
+  for (const lookalike of [
+    "https://house.gov.example.com/contact",
+    "https://nothouse.gov/contact",
+    "http://example.house.gov/contact",
+  ]) {
+    rerender(
+      <SharePanel
+        {...{ publication, publications, copy }}
+        member={{ ...member, contactUrl: lookalike }}
+      />,
+    );
+    expect(
+      screen.queryByRole("link", { name: "Contact this office" }),
+      lookalike,
+    ).toBeNull();
+  }
+
   rerender(
     <SharePanel
       {...{ member, publications, copy }}

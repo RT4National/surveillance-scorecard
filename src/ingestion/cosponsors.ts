@@ -30,7 +30,7 @@ function check(id: BillId): BillId {
   if (!Number.isSafeInteger(id.congress) || id.congress < 93 || !Number.isSafeInteger(id.number) || id.number <= 0 || !labels[id.type]) throw new Error('Invalid bill identity');
   return id;
 }
-function day(value: unknown): string {
+export function day(value: unknown): string {
   const text = requiredString(value).slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(text) || new Date(`${text}T00:00:00Z`).toISOString().slice(0, 10) !== text) throw new Error(`Invalid date ${String(value)}`);
   return text;
@@ -49,6 +49,27 @@ export function cosponsorsApiUrl(id: BillId, offset: number): string {
 export function billPageUrl(id: BillId): string {
   check(id);
   return `https://www.congress.gov/bill/${ordinal(id.congress)}-congress/${labels[id.type][1]}/${id.number}`;
+}
+/** Compares whole parsed URLs, so a prefix, lookalike host, port or extra path never matches. */
+const sameUrl = (value: string | null, expected: string) => {
+  try { return value !== null && new URL(value).href === new URL(expected).href; } catch { return false; }
+};
+/**
+ * True when a bill-support item's ID, its public bill page and its API captures (the bill, plus each
+ * list page its recorded supporters need) all name the same bill. The page itself is never captured.
+ */
+export function hasBillSupportCaptures(vote: Pick<Vote, 'id' | 'kind' | 'source'>, supporters: number, sources: readonly SourceCapture[]): boolean {
+  const match = vote.kind === 'cosponsorship' && /^cosponsor-([1-9]\d*)-([a-z]+)-([1-9]\d*)$/.exec(vote.id);
+  if (!match || !Object.hasOwn(labels, match[2])) return false;
+  const id = { congress: Number(match[1]), type: match[2], number: Number(match[3]) };
+  const required: string[] = [];
+  try {
+    if (!sameUrl(vote.source, billPageUrl(id))) return false;
+    required.push(billApiUrl(id));
+    // One supporter is the sponsor, who is not in the cosponsor list.
+    for (let offset = 0; offset === 0 || offset < supporters - 1; offset += PAGE) required.push(cosponsorsApiUrl(id, offset));
+  } catch { return false; }
+  return required.every(url => sources.some(s => s.kind === 'votes' && sameUrl(s.url, url)));
 }
 
 function sponsorship(value: unknown, date: string | undefined): Sponsorship {
@@ -96,17 +117,24 @@ export type BillSupportStage = CosponsorshipVote & {
   records: RecordEntry[];
   sources: SourceCapture[];
   warnings: string[];
+  /** Inclusive evidence cutoff applied to the records. These three fields are for review, not publication. */
+  cutoff: string;
+  supporters: Pick<Supporter, 'memberId' | 'role' | 'date'>[];
+  /** Current sign-ons dated after the cutoff. */
+  leftOut: number;
 };
-export function cosponsorshipItem(bill: BillInfo, cosponsors: readonly Sponsorship[], options: { signedBefore?: string }) {
+export function cosponsorshipItem(bill: BillInfo, cosponsors: readonly Sponsorship[], options: { signedBefore?: string; signedThrough?: string }) {
   const id = `cosponsor-${bill.congress}-${bill.type}-${bill.number}`;
-  if (options.signedBefore !== undefined) day(options.signedBefore);
+  const { signedBefore, signedThrough } = options;
+  if (signedBefore !== undefined) day(signedBefore);
+  if (signedThrough !== undefined) day(signedThrough);
   const current = cosponsors.filter(c => !c.withdrawn);
   if (current.some(c => c.memberId === bill.sponsor.memberId)) throw new Error('The sponsor is also listed as a cosponsor');
   const all: Supporter[] = [
     { memberId: bill.sponsor.memberId, role: 'sponsor', date: bill.introducedDate, original: true, party: bill.sponsor.party },
     ...current.map(c => ({ memberId: c.memberId, role: 'cosponsor' as const, date: c.date, original: c.original, party: c.party })),
   ];
-  const late = options.signedBefore ? all.filter(s => s.date >= options.signedBefore!) : [];
+  const late = all.filter(s => (signedBefore !== undefined && s.date >= signedBefore) || (signedThrough !== undefined && s.date > signedThrough));
   const supporters: Supporter[] = [], records: RecordEntry[] = [], withheld: (Supporter & { reason: string })[] = [];
   for (const s of all.filter(s => !late.includes(s))) {
     let partyAtVote;

@@ -1,8 +1,10 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import type { Dataset } from "../../core/publication";
 import type { Party, Vote } from "../../core/types";
 import {
   addReviewedRollcall,
+  billSupportBlocked,
+  evidenceCutoff,
   unmatchedRollcallMembers,
   type EvidenceStage,
 } from "./rollcallDraft";
@@ -14,7 +16,11 @@ export function EvidenceIntake({
   onAdd,
 }: {
   dataset: Dataset;
-  load: (value: string, congress: number) => Promise<EvidenceStage>;
+  load: (
+    value: string,
+    congress: number,
+    asOf: string,
+  ) => Promise<EvidenceStage>;
   mode: "rollcall" | "bill";
   onAdd: (draft: Dataset, voteId: string) => void;
 }) {
@@ -22,17 +28,32 @@ export function EvidenceIntake({
   const [congress, setCongress] = useState("");
   const [url, setUrl] = useState("");
   const [stage, setStage] = useState<EvidenceStage>();
+  // Reading an item again remounts its form, so what staff entered is kept for that item only.
+  const entered = useRef<{ id: string; values: Record<string, string> }>({
+    id: "",
+    values: {},
+  });
+  const [initial, setInitial] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const missing = stage ? unmatchedRollcallMembers(dataset, stage) : [];
   const duplicate = stage && dataset.votes.some(({ id }) => id === stage.id);
+  const blocked = stage ? billSupportBlocked(dataset, stage) : "";
   const fetchStage = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setStage(undefined);
     setError("");
     setBusy(true);
     try {
-      setStage(await load(url.trim(), Number(congress)));
+      const next = await load(
+        url.trim(),
+        Number(congress),
+        evidenceCutoff(dataset),
+      );
+      if (entered.current.id !== next.id)
+        entered.current = { id: next.id, values: {} };
+      setInitial({ ...entered.current.values });
+      setStage(next);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -55,6 +76,7 @@ export function EvidenceIntake({
         rationale: text("rationale"),
       });
       onAdd(next, stage.id);
+      entered.current = { id: "", values: {} };
       setStage(undefined);
       setUrl("");
       setError("");
@@ -121,6 +143,47 @@ export function EvidenceIntake({
             {stage.chamber} · {stage.date} · {stage.records.length}{" "}
             {isBill ? "recorded supporters" : "recorded ballots"}
           </p>
+          {"kind" in stage && (
+            <>
+              <p>
+                {`Cutoff ${stage.cutoff} · ${stage.leftOut} later ${stage.leftOut === 1 ? "sign-on" : "sign-ons"} left out`}
+              </p>
+              <details className="editor-details">
+                <summary>Review sign-on dates</summary>
+                <div
+                  className="editor-scroll"
+                  role="region"
+                  aria-label="Sign-on dates"
+                  tabIndex={0}
+                >
+                  <table>
+                    <caption>Sign-on dates</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Legislator</th>
+                        <th scope="col">Role</th>
+                        <th scope="col">Signed on</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {stage.supporters.map(({ memberId, role, date }) => (
+                        <tr key={memberId}>
+                          <th scope="row">
+                            {dataset.members.find(({ id }) => id === memberId)
+                              ?.name ?? memberId}
+                          </th>
+                          <td>
+                            {role === "sponsor" ? "Sponsor" : "Cosponsor"}
+                          </td>
+                          <td>{date}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </details>
+            </>
+          )}
           {stage.warnings.map((warning) => (
             <p key={warning}>{warning}</p>
           ))}
@@ -130,6 +193,7 @@ export function EvidenceIntake({
               {missing.join(", ")}.
             </p>
           )}
+          {blocked && <p role="alert">{blocked}</p>}
           {duplicate && <p role="alert">This item is already in the draft.</p>}
           {stage.date > dataset.asOf && (
             <p>
@@ -137,24 +201,41 @@ export function EvidenceIntake({
               to include it in grades.
             </p>
           )}
-          <form className="editor-grid" key={stage.id} onSubmit={add}>
+          <form
+            className="editor-grid"
+            key={stage.id}
+            onSubmit={add}
+            onChange={({ target }) => {
+              const { name, value } = target as unknown as HTMLInputElement;
+              entered.current.values[name] = value;
+            }}
+          >
             <label>
               Short title
               <input
                 name="title"
                 required
                 defaultValue={
-                  "officialTitle" in stage ? stage.officialTitle : ""
+                  initial.title ??
+                  ("officialTitle" in stage ? stage.officialTitle : "")
                 }
               />
             </label>
             <label>
               President at the time
-              <input name="administration" required />
+              <input
+                name="administration"
+                defaultValue={initial.administration}
+                required
+              />
             </label>
             <label>
               President’s party
-              <select name="presidentParty" defaultValue="" required>
+              <select
+                name="presidentParty"
+                defaultValue={initial.presidentParty ?? ""}
+                required
+              >
                 <option value="" disabled>
                   Choose a party
                 </option>
@@ -167,7 +248,11 @@ export function EvidenceIntake({
               {isBill
                 ? "Does sponsoring this bill count for reform? (Yes or No)"
                 : "Pro-reform vote"}
-              <select name="reformVote" defaultValue="" required>
+              <select
+                name="reformVote"
+                defaultValue={initial.reformVote ?? ""}
+                required
+              >
                 <option value="" disabled>
                   Choose the reform position
                 </option>
@@ -183,19 +268,23 @@ export function EvidenceIntake({
                 min="0"
                 max="100"
                 step="any"
-                defaultValue="1"
+                defaultValue={initial.weight ?? "1"}
                 required
               />
             </label>
             <label>
               Topic
-              <input name="topic" required />
+              <input name="topic" defaultValue={initial.topic} required />
             </label>
             <label>
               Why this item matters
-              <textarea name="rationale" required />
+              <textarea
+                name="rationale"
+                defaultValue={initial.rationale}
+                required
+              />
             </label>
-            <button disabled={missing.length > 0 || duplicate}>
+            <button disabled={!!blocked || missing.length > 0 || duplicate}>
               {isBill
                 ? "Add reviewed bill support to draft"
                 : "Add reviewed roll call to draft"}
