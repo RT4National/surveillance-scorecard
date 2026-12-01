@@ -54,6 +54,7 @@ import { Avatar, Grade } from "./features/public/member";
 import {
   filterChange,
   filterMotionLimit,
+  skipFilterTransition,
   useFilterClass,
 } from "./features/public/motion";
 import {
@@ -396,13 +397,26 @@ export default function App({ serverHtml }: { serverHtml?: string } = {}) {
   const isFormer = route.name === "former";
   const home = route.name === "home";
   const [filters, setFilters] = useState<Filters>(() => readFilters(home));
+  // The newest filters, set before any render. A late transition callback renders these, never the
+  // values from when it started, and each change (and the address) builds on them.
+  const latest = useRef(filters);
+  /** Text must render within its own event, or React restores the input's old value. */
+  function applyFilters(next: Filters, animate: boolean) {
+    const text = next.q !== latest.current.q;
+    latest.current = next;
+    if (animate && !text) filterChange(() => setFilters(latest.current));
+    else {
+      skipFilterTransition();
+      setFilters(next);
+    }
+  }
   // The home directory opens in place ("Browse all"); the open state lives in the fragment.
   const [browse, setBrowse] = useState(readBrowse);
   const [notice, setNotice] = useState("");
   useEffect(() => {
     migrateLegacyFragment();
     const listener = () => {
-      setFilters(readFilters(home));
+      applyFilters(readFilters(home), false);
       setBrowse(readBrowse());
     };
     window.addEventListener("popstate", listener);
@@ -428,10 +442,8 @@ export default function App({ serverHtml }: { serverHtml?: string } = {}) {
     }
   };
   function changeFilter(key: keyof Filters, value: string) {
-    const next = { ...filters, [key]: value };
-    filterChange(() =>
-      setFilters((previous) => ({ ...previous, [key]: value })),
-    );
+    const next = { ...latest.current, [key]: value };
+    applyFilters(next, key !== "q");
     if (key === "state" || key === "q") {
       writeFragment(key, value);
       // A pick (or a clear) in the finder is remembered in this browser only.
@@ -455,7 +467,7 @@ export default function App({ serverHtml }: { serverHtml?: string } = {}) {
     writeFragment("browse", open ? "all" : "");
   }
   function reset() {
-    filterChange(() => setFilters(defaults));
+    applyFilters(defaults, true);
     const p = query();
     Object.keys(defaults).forEach((key) => p.delete(key));
     window.history.replaceState(
@@ -855,7 +867,11 @@ function Directory({
   function archiveParam(key: string, value: string) {
     const p = query();
     p.set(key, value);
-    window.history.replaceState(null, "", `${window.location.pathname}?${p}`);
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}?${p}${window.location.hash}`,
+    );
   }
   return (
     <>
