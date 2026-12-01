@@ -133,6 +133,7 @@ describe("D1 editorial workflow", () => {
       ACCESS_ISSUER: "",
       ACCESS_AUDIENCE: "",
       STAFF_ROLES: "{}",
+      DEPLOYMENT_TIER: "local",
     } as Env;
   });
   afterAll(async () => {

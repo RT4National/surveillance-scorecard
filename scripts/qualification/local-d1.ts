@@ -68,6 +68,7 @@ try {
     ACCESS_ISSUER: issuer,
     ACCESS_AUDIENCE: "local-capacity",
     STAFF_ROLES: JSON.stringify(roles),
+    DEPLOYMENT_TIER: "local",
   } as Env;
   async function token(email: string) {
     const encode = (v: unknown) =>

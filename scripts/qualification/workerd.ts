@@ -51,6 +51,7 @@ const mf = new Miniflare(
       ACCESS_ISSUER: issuer,
       ACCESS_AUDIENCE: "workerd-capacity",
       STAFF_ROLES: JSON.stringify(roles),
+      DEPLOYMENT_TIER: "local",
       AI_MODEL: "",
     },
     serviceBindings: {

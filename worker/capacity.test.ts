@@ -46,6 +46,7 @@ describe("Fictional congressional-scale local D1 qualification", () => {
       ACCESS_ISSUER: "",
       ACCESS_AUDIENCE: "",
       STAFF_ROLES: "{}",
+      DEPLOYMENT_TIER: "local",
     } as Env;
   }, 30000);
   afterAll(async () => {

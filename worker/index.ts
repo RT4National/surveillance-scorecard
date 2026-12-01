@@ -13,6 +13,7 @@ import {
   type Publication,
 } from "../src/core/publication";
 import { authenticate, HttpError, type Actor } from "./auth";
+import { isProductionTier } from "./tier";
 import { digest, validateDataset } from "./validation";
 import { research } from "./ai";
 import {
@@ -116,7 +117,7 @@ function checkDataset(dataset: unknown, actor: Actor, env: Env) {
   if (actor.open && (dataset as { demo?: unknown } | null)?.demo !== true)
     errors.push("Open staging access can only save demo datasets");
   if (
-    env.DEPLOYMENT_TIER === "production" &&
+    isProductionTier(env) &&
     containsUnreviewedEvidence(dataset)
   )
     errors.push("Production requires reviewed evidence without placeholders.");
@@ -385,7 +386,7 @@ async function api(
   }
   if (!path.startsWith("/staff/"))
     throw new HttpError(404, "API route not found");
-  if (env.DEPLOYMENT_TIER === "production" && env.STAFF_OPEN_STAGING === "true")
+  if (isProductionTier(env) && env.STAFF_OPEN_STAGING === "true")
     throw new HttpError(503, "Open staff mode is unavailable in production.");
   const actor = await authenticate(request, env);
   if (path === "/staff/session" && method === "GET") return json(actor);
@@ -702,7 +703,7 @@ async function api(
         "Existing publication, pointer revision and reason required",
       );
     if (
-      env.DEPLOYMENT_TIER === "production" &&
+      isProductionTier(env) &&
       containsUnreviewedEvidence(target.dataset)
     )
       throw new HttpError(
