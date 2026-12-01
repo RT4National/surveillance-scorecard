@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { officialContactUrl } from "../../core/contact";
 import { publicationUrl } from "../../core/navigation";
 import {
   frozenShareScore,
@@ -69,6 +70,7 @@ export function SharePanel({
     publication.id,
   );
   const pinned = new URL(path, location.origin).href;
+  const contactUrl = officialContactUrl(member.contactUrl);
   const gradeLabel =
     score.value === null ? "Not graded" : `Grade ${score.grade}`;
   const citation = `Restore the Fourth, Surveillance Reform Scorecard. ${member.name}. ${label} (${publication.id}). ${pinned}`;
@@ -104,9 +106,7 @@ export function SharePanel({
         >
           Download card (PNG)
         </button>
-        {member.contactUrl && /^https:\/\//i.test(member.contactUrl) && (
-          <a href={member.contactUrl}>Contact this office</a>
-        )}
+        {contactUrl && <a href={contactUrl}>Contact this office</a>}
       </div>
       {error && <p role="alert">{error}</p>}
     </details>

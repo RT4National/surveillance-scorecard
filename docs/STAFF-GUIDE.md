@@ -27,7 +27,7 @@ In **Votes to score**, open **Repeated-vote series**. Name the reform question, 
 
 ## Add an official contact link
 
-Under **Legislators**, choose a member and enter the office’s official HTTPS contact page. The link appears in the share panel after the draft is reviewed and published. Clear the field if the scorecard should omit the link.
+Under **Legislators**, choose a member and enter the office’s official HTTPS contact page on house.gov or senate.gov. The link appears in the share panel after the draft is reviewed and published. Clear the field if the scorecard should omit the link.
 
 ## Environment setup
 

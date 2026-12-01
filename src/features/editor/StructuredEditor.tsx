@@ -586,7 +586,7 @@ export function LegislatorsPanel({
                 />
               </label>
               <p className="gr-help">
-                Use the office’s official HTTPS contact page. Leave blank to
+                Use an HTTPS page on house.gov or senate.gov. Leave blank to
                 omit the link from the profile.
               </p>
             </div>

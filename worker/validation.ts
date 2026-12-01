@@ -1,3 +1,4 @@
+import { officialContactUrl } from "../src/core/contact";
 import { reuseLicences } from "../src/core/dataExports";
 import { validateVoteSeries } from "../src/core/voteSeries";
 import type { Dataset } from "../src/core/publication";
@@ -146,7 +147,8 @@ function checkDataset(value: unknown): string[] {
       !m.committees.every(nonempty) ||
       !m.caucuses.every(nonempty) ||
       !Number.isInteger(m.since) ||
-      (m.contactUrl !== undefined && !https(m.contactUrl)) ||
+      (m.contactUrl !== undefined &&
+        (!https(m.contactUrl) || !officialContactUrl(m.contactUrl))) ||
       (m.district !== undefined &&
         (!Number.isInteger(m.district) || m.district < 0)) ||
       (m.portrait !== undefined &&
