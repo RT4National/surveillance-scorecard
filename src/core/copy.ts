@@ -269,6 +269,18 @@ export const heroCopy = {
  */
 export const percentLabel = (n: number) => `${Math.floor(n)}%`;
 
+/** Repeated-vote strip on the home page. Records can be incomplete, so nothing here is a result. */
+export const seriesTrendCopy = {
+  title: "Recorded ballots on repeated reform questions",
+  basis: "Recorded ballots, not official totals. Missing records are unknown.",
+  noRecords: "No recorded ballots",
+  noYesOrNo: "No recorded Yes or No votes",
+  share: (percent: string, forReform: number, cast: number) =>
+    `${percent} for reform · ${forReform} of ${cast} recorded ballots`,
+  didNotVote: (n: number) => `Recorded: ${n} did not vote`,
+  notInOffice: (n: number) => `${n} not in office`,
+} as const;
+
 /** Congress trend on the research page. At most two short lines of notes. */
 export const congressTrendCopy = {
   title: "Share of votes cast for reform, by Congress",
