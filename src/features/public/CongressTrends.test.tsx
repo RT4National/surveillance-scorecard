@@ -46,7 +46,13 @@ it("renders chart shares and exports exactly the chart's Congress rows", async (
     <CongressTrends publication={p} download={download} />,
   );
   expect(screen.getByRole("heading", { name: "119th Congress" })).toBeTruthy();
-  expect(screen.getByText(/White House at recorded actions · 5 scored items/)).toBeTruthy();
+  expect(screen.getByText(/Roll-call votes only\./)).toBeTruthy();
+  expect(
+    screen.getByText(/White House at roll calls · 5 scored roll calls/),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(/^1 member with scored roll-call votes$/),
+  ).toBeTruthy();
   expect(screen.getAllByText(/100% aligned · 5 of 5/)).toHaveLength(2);
   fireEvent.click(
     screen.getByRole("button", { name: "Download Congress alignment CSV" }),

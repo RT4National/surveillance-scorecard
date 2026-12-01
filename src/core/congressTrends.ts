@@ -19,6 +19,10 @@ export interface CongressAlignment {
   sparse: boolean;
 }
 
+/**
+ * Roll calls only. Cosponsorship items record supporters and never opponents, so counting them
+ * would move the share and pass the minimum without any votes. Member scores still include them.
+ */
 export function congressAlignment(
   publication: Publication,
 ): CongressAlignment[] {
@@ -35,6 +39,7 @@ export function congressAlignment(
   >();
   const voteCongress = new Map<string, number>();
   for (const vote of publication.dataset.votes) {
+    if (vote.kind === "cosponsorship") continue;
     const congress = congressNumber(vote.date);
     if (congress === null || vote.date > publication.dataset.asOf) continue;
     voteCongress.set(vote.id, congress);
@@ -98,16 +103,16 @@ export function congressAlignmentCsv(
     [
       "Publication",
       "Congress",
-      "White House parties at actions",
-      "Scored items",
-      "Observed members",
-      "New to scored sample",
-      "Absent from scored sample",
+      "White House parties at roll calls",
+      "Scored roll calls",
+      "Members with scored roll-call votes",
+      "New to roll-call sample",
+      "Absent from roll-call sample",
       "Evidence status",
-      "Own-party actions",
+      "Own-party roll-call votes",
       "Own-party aligned",
       "Own-party share",
-      "Other-party actions",
+      "Other-party roll-call votes",
       "Other-party aligned",
       "Other-party share",
       "Overall share",

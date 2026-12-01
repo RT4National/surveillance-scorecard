@@ -269,6 +269,13 @@ export const heroCopy = {
  */
 export const percentLabel = (n: number) => `${Math.floor(n)}%`;
 
+/** Congress trend on the research page. At most two short lines of notes. */
+export const congressTrendCopy = {
+  basis: "Roll-call votes only.",
+  limits: (minimum: number) =>
+    `Questions, members and presidents change between Congresses. Minimum: ${minimum} roll calls.`,
+} as const;
+
 /** Home count row: one compact filter link per category. */
 export const countRowLabel = "Filter by record";
 const groupCountWords: Record<
