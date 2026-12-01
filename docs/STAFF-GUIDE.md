@@ -31,7 +31,7 @@ Under **Legislators**, choose a member and enter the office’s official HTTPS c
 
 ## Environment setup
 
-The intake endpoint requires real staff authentication. Configure Cloudflare Access and `STAFF_ROLES` before enabling the staff workflow. Never set `STAFF_OPEN_STAGING` in production.
+The intake endpoint requires real staff authentication. Configure Cloudflare Access for `/scorecard/editor*`, `/scorecard/staff*` and `/scorecard/api/staff/*`, and set `STAFF_ROLES`, before enabling the staff workflow. Never set `STAFF_OPEN_STAGING` in production.
 
 Set `SENATE_LIS_CROSSWALK` for the Worker environment that will import Senate votes. Its value is a reviewed JSON object that maps Senate LIS IDs to Bioguide IDs. House intake can run without this setting.
 

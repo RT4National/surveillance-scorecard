@@ -467,6 +467,22 @@ describe("server-rendered first paint from stored publications", () => {
     const preview = await (await get(`${route}?publication=pub-older`)).text();
     expect(preview).not.toContain("data-frozen-summary");
   });
+  it("keeps both staff entry points out of search and caches", async () => {
+    // This publication is live, so only the staff pages are noindex.
+    const home = await get("/scorecard/");
+    expect(home.headers.get("x-robots-tag")).toBe("index, follow");
+    expect(home.headers.get("cache-control")).not.toBe("no-store");
+    await home.text();
+    for (const path of ["/scorecard/editor", "/scorecard/staff"]) {
+      const r = await get(path);
+      expect(r.status, path).toBe(200);
+      expect(r.headers.get("x-robots-tag"), path).toBe("noindex, nofollow");
+      expect(r.headers.get("cache-control"), path).toBe("no-store");
+      expect(await r.text(), path).toContain(
+        '<meta name="robots" content="noindex, nofollow">',
+      );
+    }
+  });
   it("accepts corrections only for publishable evidence and preserves rate limits", async () => {
     const record = latest.records[0];
     const send = (publicationId: string, memberId = record.memberId) =>

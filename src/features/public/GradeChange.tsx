@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { evidenceChanges, type Evidence } from "../../core/changelog";
 import { publicationUrl } from "../../core/navigation";
 import {
   checkIndex,
@@ -16,26 +17,14 @@ interface ChangeInput {
   votes?: readonly Vote[];
 }
 
-function evidenceRevised(
-  previous: RecordEntry[],
-  current: readonly RecordEntry[],
-  oldVotes: Vote[],
-  newVotes: readonly Vote[],
-) {
-  const records = new Map(current.map((record) => [record.voteId, record]));
-  const before = new Map(oldVotes.map((vote) => [vote.id, vote]));
-  const after = new Map(newVotes.map((vote) => [vote.id, vote]));
-  return previous.some((old) => {
-    const record = records.get(old.voteId);
-    return (
-      !record ||
-      record.outcome !== old.outcome ||
-      (record.outcome !== "Not eligible" &&
-        record.partyAtVote !== old.partyAtVote) ||
-      JSON.stringify(before.get(old.voteId)) !==
-        JSON.stringify(after.get(old.voteId))
-    );
+/** Only votes in the member's previous records can revise their earlier evidence. */
+function evidenceRevised(before: Evidence, after: Evidence) {
+  const ids = new Set(before.records.map((record) => record.voteId));
+  const earlier = ({ votes, records }: Evidence): Evidence => ({
+    votes: votes.filter((vote) => ids.has(vote.id)),
+    records,
   });
+  return evidenceChanges(earlier(before), earlier(after)).revised;
 }
 
 export function usePublicationChange({
@@ -93,10 +82,11 @@ export function usePublicationChange({
         records &&
         votes &&
         evidenceRevised(
-          slice.records,
-          records.filter((record) => record.memberId === memberId),
-          index.dataset.votes,
-          votes,
+          { votes: index.dataset.votes, records: slice.records },
+          {
+            votes,
+            records: records.filter((record) => record.memberId === memberId),
+          },
         )
       )
         return "evidence" as const;
