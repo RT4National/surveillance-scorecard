@@ -558,6 +558,70 @@ describe("Staff editing workflow", () => {
       }),
     ).toBeNull();
   });
+  it("does not carry details entered while a correction draft loads into it", async () => {
+    const original = vi.mocked(fetch).getMockImplementation()!;
+    let finishLoading!: () => void;
+    const loading = new Promise<void>((resolve) => (finishLoading = resolve));
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const path = String(input);
+      if (path.includes("/publications/")) await loading;
+      if (!path.endsWith("/stage/bill-support")) return original(input, init);
+      const { bill, asOf } = JSON.parse(String(init?.body));
+      return Response.json({
+        id: "cosponsor-119-hr-2",
+        kind: "cosponsorship",
+        chamber: "House",
+        date: "2025-01-03",
+        bill,
+        officialTitle: "Example bill",
+        source: "https://www.congress.gov/bill/119th-congress/house-bill/2",
+        records: [],
+        sources: [],
+        warnings: [],
+        cutoff: asOf,
+        supporters: [],
+        leftOut: 0,
+      });
+    });
+    const field = (label: string | RegExp, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const read = async () => {
+      field("Congress number", "119");
+      field(/^Bill number/, "H.R. 2");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Read bill support" }),
+      );
+      const add = await screen.findByRole("button", {
+        name: "Add reviewed bill support to draft",
+      });
+      return add
+        .closest("form")!
+        .querySelector<HTMLInputElement>('[name="weight"]')!;
+    };
+
+    render(<EditorPage dataset={fixture} />);
+    const start = await screen.findByRole<HTMLButtonElement>("button", {
+      name: "Start a new draft",
+    });
+    await waitFor(() => expect(start.disabled).toBe(false));
+    fireEvent.click(start);
+    openTab("History");
+    field("ID of the published version to correct", "pub-1");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start a correction draft" }),
+    );
+    openTab("Votes to score");
+    fireEvent.change(await read(), { target: { value: "7" } });
+
+    finishLoading();
+    await screen.findByText(/copied into a new, unsaved correction draft/);
+    expect(
+      screen.queryByRole("button", {
+        name: "Add reviewed bill support to draft",
+      }),
+    ).toBeNull();
+    expect((await read()).value).toBe("1");
+  });
   describe("impact preview starting point", () => {
     const [a, b] = [votes[2], votes[3]];
     const pick = (id: string) =>

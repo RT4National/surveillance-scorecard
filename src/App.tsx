@@ -51,12 +51,7 @@ import { Profile } from "./features/public/Profile";
 import { Finder } from "./features/public/Finder";
 import { Freshness } from "./features/public/Freshness";
 import { Avatar, Grade } from "./features/public/member";
-import {
-  filterChange,
-  filterMotionLimit,
-  skipFilterTransition,
-  useFilterClass,
-} from "./features/public/motion";
+import { useFilterClass } from "./features/public/motion";
 import {
   base,
   fictional,
@@ -239,7 +234,7 @@ function MemberTable({ list, asOf }: { list: Member[]; asOf?: string }) {
                     </th>
                   </tr>
                 )}
-                <tr role="row" data-filter-row="">
+                <tr role="row">
                   <td role="cell">
                     <a
                       className="member-name"
@@ -397,22 +392,12 @@ export default function App({ serverHtml }: { serverHtml?: string } = {}) {
   const isFormer = route.name === "former";
   const home = route.name === "home";
   const [filters, setFilters] = useState<Filters>(() => readFilters(home));
-  // The filters of the result rows. Only these wait for a transition callback; they then catch up
-  // with the newest filters.
-  const [rowFilters, setRowFilters] = useState(filters);
-  // The newest filters, set before any render. A late transition callback renders these, never the
-  // values from when it started, and each change (and the address) builds on them.
+  // The newest filters, set before any render. Each change (and the address) builds on them.
   const latest = useRef(filters);
   /** Controls must render within their own event, or React restores their old value. */
-  function applyFilters(next: Filters, animate: boolean) {
-    const text = next.q !== latest.current.q;
+  function applyFilters(next: Filters) {
     latest.current = next;
     setFilters(next);
-    if (animate && !text) filterChange(() => setRowFilters(latest.current));
-    else {
-      skipFilterTransition();
-      setRowFilters(next);
-    }
   }
   // The home directory opens in place ("Browse all"); the open state lives in the fragment.
   const [browse, setBrowse] = useState(readBrowse);
@@ -420,7 +405,7 @@ export default function App({ serverHtml }: { serverHtml?: string } = {}) {
   useEffect(() => {
     migrateLegacyFragment();
     const listener = () => {
-      applyFilters(readFilters(home), false);
+      applyFilters(readFilters(home));
       setBrowse(readBrowse());
     };
     window.addEventListener("popstate", listener);
@@ -447,7 +432,7 @@ export default function App({ serverHtml }: { serverHtml?: string } = {}) {
   };
   function changeFilter(key: keyof Filters, value: string) {
     const next = { ...latest.current, [key]: value };
-    applyFilters(next, key !== "q");
+    applyFilters(next);
     if (key === "state" || key === "q") {
       writeFragment(key, value);
       // A pick (or a clear) in the finder is remembered in this browser only.
@@ -475,7 +460,7 @@ export default function App({ serverHtml }: { serverHtml?: string } = {}) {
     writeFragment("browse", open ? "all" : "");
   }
   function reset() {
-    applyFilters(defaults, true);
+    applyFilters(defaults);
     const p = query();
     Object.keys(defaults).forEach((key) => p.delete(key));
     window.history.replaceState(
@@ -488,16 +473,11 @@ export default function App({ serverHtml }: { serverHtml?: string } = {}) {
     writeFragment("q", "");
   }
   // A state that is not in the data (stale link) filters nothing and selects nothing.
-  const known = (state: string) =>
-    members.some((m) => m.state === state) ? state : "";
-  const knownState = known(filters.state);
-  const rowState = known(rowFilters.state);
+  const knownState = members.some((m) => m.state === filters.state)
+    ? filters.state
+    : "";
   // Home: the finder owns the state; "Browse all" is the whole roster.
   const directoryFilters = { ...filters, state: isFormer ? knownState : "" };
-  const directoryRowFilters =
-    rowFilters === filters
-      ? directoryFilters
-      : { ...rowFilters, state: isFormer ? rowState : "" };
   const member =
     route.name === "member"
       ? members.find((m) => m.id === route.id)
@@ -517,7 +497,6 @@ export default function App({ serverHtml }: { serverHtml?: string } = {}) {
         <div className="container finder-wrap">
           <Finder
             state={knownState}
-            rowState={rowState}
             onState={(s) => changeFilter("state", s)}
             name={filters.q}
             onName={(q) => changeFilter("q", q)}
@@ -572,7 +551,6 @@ export default function App({ serverHtml }: { serverHtml?: string } = {}) {
         )}
         <Directory
           filters={directoryFilters}
-          rowFilters={directoryRowFilters}
           setFilter={changeFilter}
           toggleGroup={toggleGroup}
           reset={reset}
@@ -652,7 +630,6 @@ export default function App({ serverHtml }: { serverHtml?: string } = {}) {
           <section className="container inner-page">
             <Finder
               state={knownState}
-              rowState={rowState}
               onState={(s) => changeFilter("state", s)}
               name={filters.q}
               onName={(q) => changeFilter("q", q)}
@@ -795,7 +772,6 @@ export default function App({ serverHtml }: { serverHtml?: string } = {}) {
 }
 function Directory({
   filters,
-  rowFilters,
   setFilter,
   toggleGroup,
   reset,
@@ -806,8 +782,6 @@ function Directory({
   links,
 }: {
   filters: Filters;
-  /** The same object as `filters`, or older filters while the rows wait for a transition. */
-  rowFilters: Filters;
   setFilter: (k: keyof Filters, v: string) => void;
   toggleGroup: (group: Group) => void;
   reset: () => void;
@@ -828,43 +802,38 @@ function Directory({
       : m.status === "active",
   );
   const date = archive ? asOf : undefined;
-  function matches(filters: Filters) {
-    const matching = source
-      .filter((m) => {
-        const terms = normalize(filters.q).split(/\s+/).filter(Boolean);
-        return (
-          terms.every((t) =>
-            normalize(`${m.name} ${m.state} ${m.party}`).includes(t),
-          ) &&
-          (!filters.chamber || m.chamber === filters.chamber) &&
-          (!filters.state || m.state === filters.state) &&
-          (!filters.party || m.party === filters.party) &&
-          (!filters.membership ||
-            [...m.committees, ...m.caucuses].includes(filters.membership)) &&
-          (!filters.group || score(m, date).group === filters.group)
-        );
-      })
-      .sort((a, b) =>
-        filters.sort === "name"
-          ? a.name.localeCompare(b.name)
-          : (score(b, date).value ?? -1) - (score(a, date).value ?? -1) ||
-            a.name.localeCompare(b.name),
+  const matching = source
+    .filter((m) => {
+      const terms = normalize(filters.q).split(/\s+/).filter(Boolean);
+      return (
+        terms.every((t) =>
+          normalize(`${m.name} ${m.state} ${m.party}`).includes(t),
+        ) &&
+        (!filters.chamber || m.chamber === filters.chamber) &&
+        (!filters.state || m.state === filters.state) &&
+        (!filters.party || m.party === filters.party) &&
+        (!filters.membership ||
+          [...m.committees, ...m.caucuses].includes(filters.membership)) &&
+        (!filters.group || score(m, date).group === filters.group)
       );
-    // Members the scorer left ungraded (value null) form their own last group under either sort.
-    return [
-      ...matching.filter((m) => score(m, date).value !== null),
-      ...matching.filter((m) => score(m, date).value === null),
-    ];
-  }
-  // The count and the export use the newest filters; only the rows may wait.
-  const filtered = matches(filters);
-  const rows = rowFilters === filters ? filtered : matches(rowFilters);
+    })
+    .sort((a, b) =>
+      filters.sort === "name"
+        ? a.name.localeCompare(b.name)
+        : (score(b, date).value ?? -1) - (score(a, date).value ?? -1) ||
+          a.name.localeCompare(b.name),
+    );
+  // Members the scorer left ungraded (value null) form their own last group under either sort.
+  const filtered = [
+    ...matching.filter((m) => score(m, date).value !== null),
+    ...matching.filter((m) => score(m, date).value === null),
+  ];
   const counts = (group: Group) =>
     source.filter((m) => score(m, date).group === group).length;
   // Plan item 3.4: the result table fades in briefly when a filter changes (skipped above ~100 rows).
   const resultsMotion = useFilterClass(
-    JSON.stringify([rowFilters, status, date]),
-    rows.length,
+    JSON.stringify([filters, status, date]),
+    filtered.length,
   );
   const countRow = (
     <nav className="count-row" aria-label={countRowLabel}>
@@ -1075,11 +1044,8 @@ function Directory({
               </button>
             </div>
           </div>
-          <div
-            className={`directory-results ${resultsMotion}`.trim()}
-            data-filter-list={rows.length <= filterMotionLimit ? "" : undefined}
-          >
-            <MemberTable list={rows} asOf={date} />
+          <div className={`directory-results ${resultsMotion}`.trim()}>
+            <MemberTable list={filtered} asOf={date} />
           </div>
           <div className="table-footer">
             <Info size={14} />
