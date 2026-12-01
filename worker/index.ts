@@ -13,6 +13,7 @@ import {
   type Publication,
 } from "../src/core/publication";
 import { authenticate, HttpError, type Actor } from "./auth";
+import { isProductionTier } from "./tier";
 import { digest, validateDataset } from "./validation";
 import { research } from "./ai";
 import {
@@ -134,16 +135,13 @@ function checkDataset(dataset: unknown, actor: Actor, env: Env) {
   const errors = validateDataset(dataset);
   if (actor.open && (dataset as { demo?: unknown } | null)?.demo !== true)
     errors.push("Open staging access can only save demo datasets");
-  if (
-    env.DEPLOYMENT_TIER === "production" &&
-    containsUnreviewedEvidence(dataset)
-  )
+  if (isProductionTier(env) && containsUnreviewedEvidence(dataset))
     errors.push("Production requires reviewed evidence without placeholders.");
   return errors;
 }
 /** The publication list shows summaries to everyone, so production refuses placeholder text. */
 function checkSummary(summary: string, env: Env) {
-  if (env.DEPLOYMENT_TIER === "production" && containsPlaceholder(summary))
+  if (isProductionTier(env) && containsPlaceholder(summary))
     throw new HttpError(422, "Remove placeholder text from the summary.");
 }
 async function buildPublication(
@@ -409,7 +407,7 @@ async function api(
   }
   if (!path.startsWith("/staff/"))
     throw new HttpError(404, "API route not found");
-  if (env.DEPLOYMENT_TIER === "production" && env.STAFF_OPEN_STAGING === "true")
+  if (isProductionTier(env) && env.STAFF_OPEN_STAGING === "true")
     throw new HttpError(503, "Open staff mode is unavailable in production.");
   const actor = await authenticate(request, env);
   if (path === "/staff/session" && method === "GET") return json(actor);
@@ -729,10 +727,7 @@ async function api(
         400,
         "Existing publication, pointer revision and reason required",
       );
-    if (
-      env.DEPLOYMENT_TIER === "production" &&
-      containsUnreviewedEvidence(target.dataset)
-    )
+    if (isProductionTier(env) && containsUnreviewedEvidence(target.dataset))
       throw new HttpError(
         422,
         "Production requires reviewed evidence without placeholders.",

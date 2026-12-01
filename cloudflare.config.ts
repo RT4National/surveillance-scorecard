@@ -30,6 +30,7 @@ export default defineConfig((ctx) => {
             ACCESS_ISSUER: bindings.text(""),
             ACCESS_AUDIENCE: bindings.text(""),
             STAFF_ROLES: bindings.text("{}"),
+            DEPLOYMENT_TIER: bindings.text("staging"),
             AI_MODEL: bindings.text(""),
             DB: bindings.d1({
               name: "surveillance-scorecard-staging",
@@ -92,6 +93,7 @@ export default defineConfig((ctx) => {
             ACCESS_ISSUER: bindings.text(""),
             ACCESS_AUDIENCE: bindings.text(""),
             STAFF_ROLES: bindings.text("{}"),
+            DEPLOYMENT_TIER: bindings.text("production"),
             AI_MODEL: bindings.text(""),
             DB: bindings.d1({
               name: "surveillance-scorecard",

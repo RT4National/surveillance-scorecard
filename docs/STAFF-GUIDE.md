@@ -37,4 +37,33 @@ Set `SENATE_LIS_CROSSWALK` for the Worker environment that will import Senate vo
 
 Set `CONGRESS_API_KEY` as a Worker secret in each environment that imports bill support. The browser and stored source URLs do not receive the key.
 
-For scheduled roster storage, apply migration `0003_staged_roster.sql`, set a dedicated `ROSTER_INGESTION_TOKEN` secret in both the Worker and GitHub Actions, and set the repository variable `SCORECARD_ROSTER_URL` to the Worker’s HTTPS `/scorecard/api/ingestion/roster` endpoint. The workflow stores the newest complete capture and its original response pages in D1 and retains the GitHub review artifact for 14 days. The token can send captures only. Staff Access controls reading and applying them.
+### Scheduled roster storage
+
+The workflow's `store` job sends the newest complete capture and its original response pages to D1. GitHub also keeps the capture as an artifact for 14 days. The token can send captures only; staff Access controls who can read and apply them. A capture sent with a stolen token could look like an official one, so keep the token out of every other job.
+
+The `store` job runs only on `main`, and is skipped until the repository variable `SCORECARD_ROSTER_URL` is set. Apply migration `0003_staged_roster.sql` to the target database. Then follow these steps in order:
+
+1. **Check for other copies.** Look for `ROSTER_INGESTION_TOKEN` in the organization's and the repository's Actions secrets. Delete any repository copy, and remove this repository's access to any organization copy. If you find either, treat the token as exposed: create a new one in step 4 and never reuse the old one. If a Worker already uses the old token, replace it there right away. Also check that the organization does not define a `SCORECARD_ROSTER_URL` variable that this repository can use, because it would turn the job on early. On November 30, 2026, the repository's only secret was `CONGRESS_API_KEY`, and it had no variables or environments. Organization settings were not checked.
+2. **Create the environment.** In the repository settings, create an environment named exactly `roster-ingestion`. Do this before step 5: when a job names an environment that does not exist, GitHub creates it without any protection.
+3. **Limit it to `main`.** Under **Deployment branches and tags**, choose **Selected branches and tags** and add only the branch `main`. Add no tag rules. Clear **Allow administrators to bypass configured protection rules**. Required reviewers are optional. Each upload would then wait for approval, which could also hold up later roster captures. By default, GitHub keeps only one waiting run in this workflow’s group and cancels older ones.
+4. **Add a new token.** Generate a random token. Save it as the secret `ROSTER_INGESTION_TOKEN` in the `roster-ingestion` environment only, never as a repository or organization secret. Save the same value on the matching Worker. `--env` must match the site in step 5:
+
+   ```sh
+   npx wrangler secret put ROSTER_INGESTION_TOKEN --env staging
+   ```
+
+5. **Set the repository variable last.** Set `SCORECARD_ROSTER_URL` as a repository variable. An environment variable cannot turn the job on, because GitHub decides whether to run the job before it loads the environment. It could still change the address the job uses, so do not set one. Use one of these addresses:
+   - `https://restore-the-fourth-scorecard-staging.zaki-0c1.workers.dev/scorecard/api/ingestion/roster`
+   - `https://restorethe4th.com/scorecard/api/ingestion/roster`
+
+   Do not use the production address until the production Worker serves that route. After the next run on `main`, check its summary.
+
+To stop storage, delete the `SCORECARD_ROSTER_URL` variable. If it is set but the token is missing, the `store` job fails and sends nothing. `scripts/ingestion/store-roster.mjs` refuses any site that is not on its list, so adding a site takes a code change on `main`. Administrators can bypass review for that change.
+
+These protections have limits:
+
+- The code cannot check or enforce any of the settings above. It cannot tell whether the environment is protected, whether another copy of the token exists, or whether the GitHub and Worker tokens match.
+- A manual run uses the workflow file from the branch it runs on. A changed workflow on another branch can drop the `main` check, the switch and the list of sites. It still cannot read the token if the environment allows only `main` and no other copy of the token exists. Naming an environment that does not exist yet would create it without protection.
+- Branch and environment rules do not protect against anyone who can push to `main` or administer the repository. They can change the workflow, the list of sites or the rules. On November 30, 2026, `main` required one approving review but let administrators bypass it.
+- The rules also do not protect against compromised GitHub Actions, or anyone who can manage the Worker's secrets. The workflow pins its actions to major versions, not to exact commits.
+- The Worker can check that a capture is consistent, but not that it came from Congress.gov. Staff still need to review every roster change.

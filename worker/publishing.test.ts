@@ -133,6 +133,7 @@ describe("D1 editorial workflow", () => {
       ACCESS_ISSUER: "",
       ACCESS_AUDIENCE: "",
       STAFF_ROLES: "{}",
+      DEPLOYMENT_TIER: "local",
     } as Env;
   });
   afterAll(async () => {
@@ -831,7 +832,12 @@ describe("D1 editorial workflow", () => {
    * statuses. When production refuses a step, the same step runs outside production, so the
    * next one is still tested.
    */
-  async function productionSteps(dataset: typeof reviewed, summary: string) {
+  async function productionSteps(
+    dataset: typeof reviewed,
+    summary: string,
+    // An empty object leaves the tier unset.
+    tier: { DEPLOYMENT_TIER?: string } = { DEPLOYMENT_TIER: "production" },
+  ) {
     const identity = vi.spyOn(auth, "authenticate");
     const actAs = (name: string) =>
       identity.mockResolvedValue({
@@ -857,7 +863,8 @@ describe("D1 editorial workflow", () => {
         id: ((await response.json()) as { id?: string }).id,
       };
     };
-    const production = { ...env, DEPLOYMENT_TIER: "production" } as Env;
+    const { DEPLOYMENT_TIER: _, ...bindings } = env;
+    const production = { ...bindings, ...tier } as Env;
     try {
       const base = await env.DB.prepare(
         "SELECT publication_id FROM current_publication",
@@ -968,6 +975,29 @@ describe("D1 editorial workflow", () => {
     async (summary) => {
       // productionSteps also shows that each step still succeeds outside production.
       expect(await productionSteps(reviewed, summary)).toEqual(refused);
+    },
+  );
+  it.each([
+    {},
+    { DEPLOYMENT_TIER: "" },
+    { DEPLOYMENT_TIER: "Production" },
+    { DEPLOYMENT_TIER: "stagin" },
+    { DEPLOYMENT_TIER: "STAGING" },
+    { DEPLOYMENT_TIER: "staging " },
+    { DEPLOYMENT_TIER: "Local" },
+  ])("refuses placeholder summaries at every step for %j", async (tier) => {
+    expect(
+      await productionSteps(reviewed, "PLACEHOLDER-validation-only", tier),
+    ).toEqual(refused);
+  });
+  it.each(["staging", "local"])(
+    "accepts placeholder summaries at every step for tier %j",
+    async (DEPLOYMENT_TIER) => {
+      expect(
+        await productionSteps(reviewed, "PLACEHOLDER-validation-only", {
+          DEPLOYMENT_TIER,
+        }),
+      ).toEqual(accepted);
     },
   );
   it("accepts ordinary lower-case mentions of placeholders in a summary", async () => {

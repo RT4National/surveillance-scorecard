@@ -24,7 +24,7 @@ Constraints that apply even with placeholders:
 - **Two real sign-ins are required for step 4.** Review must be by a different identity than the editor (the server returns 403 otherwise), and placeholder addresses cannot sign in through Access. Map at least two real Access identities before the dry run.
 - **Staging datasets that use placeholder directions set `demo: true`.** Validation accepts real Bioguide IDs with `demo: true`. The UI then shows its fictional-data banner and disables corrections and AI questions. This keeps placeholder grades for real legislators from presenting as editorial positions.
 - **Never promote a placeholder dataset.** `reconcileRoster` carries the prior `demo` flag forward and the rubric version is frozen into every publication. Build the launch dataset from the staged artifacts, not by cloning a placeholder publication.
-- **Production gate:** `rg -n 'PLACEHOLDER-' cloudflare.config.ts wrangler.jsonc <LAUNCH_DRAFT>.json` must return nothing before step 6. The launch draft JSON is where the rubric version and rationales live. The production Worker also rejects demo and placeholder drafts and rollback targets, and refuses staff access if open staging mode is enabled.
+- **Production gate:** `rg -n 'PLACEHOLDER-' cloudflare.config.ts wrangler.jsonc <LAUNCH_DRAFT>.json` must return nothing before step 6. The launch draft JSON is where the rubric version and rationales live. The Worker also rejects demo and placeholder drafts and rollback targets, and refuses staff access if open staging mode is enabled, unless `DEPLOYMENT_TIER` is exactly `staging` or `local`. Before each deploy, check the dry run: staging must show `staging`, production must show `production`, and production must not list `STAFF_OPEN_STAGING`.
 
 ## 1. Tooling and credentials
 
@@ -55,7 +55,7 @@ Deploys use Wrangler; account and D1 operations use the Cloudflare CLI ([`cf`](h
    npx cf d1 migrations apply <STAGING_DATABASE_ID> --dir migrations
    ```
 
-3. **Open staff mode (current staging setup).** `env.staging` sets `STAFF_OPEN_STAGING="true"`: anyone with the link can use `/scorecard/editor` under a self-chosen name (stored as `<name>@staging.invalid`, publisher role). The name is not authentication; it only keeps author and reviewer distinct. Open-mode drafts must be `demo: true`. `worker/staging-access.test.ts` fails if production config sets the flag. Remove the flag when Access is set up.
+3. **Open staff mode (current staging setup).** `env.staging` sets `STAFF_OPEN_STAGING="true"`: anyone with the link can use `/scorecard/editor` under a self-chosen name (stored as `<name>@staging.invalid`, publisher role). The name is not authentication; it only keeps author and reviewer distinct. Open mode also needs `DEPLOYMENT_TIER="staging"`, which `env.staging` sets; without it, every staff request returns 503. Open-mode drafts must be `demo: true`. `worker/staging-access.test.ts` fails if production config sets the flag. Remove the flag when Access is set up.
 4. **Set up Access (later).** Create a Cloudflare Access self-hosted application covering `/scorecard/editor*`, `/scorecard/staff*` and `/scorecard/api/staff/*`. In `env.staging`, set `ACCESS_ISSUER`, `ACCESS_AUDIENCE` and the placeholder `STAFF_ROLES` from step 0, with two real identities mapped.
 5. **Verify.**
 
@@ -136,7 +136,7 @@ This is the critical path. Commands are in [DATA-PIPELINE](DATA-PIPELINE.md).
 
 ### Test the corrections queue locally
 
-Use a new, empty directory and invented records. The fixture sets `demo: false`, so never load it into a remote database. Keep `--local` on every Wrangler command below: `--env staging` only turns on open staff mode.
+Use a new, empty directory and invented records. The fixture sets `demo: false`, so never load it into a remote database. Keep `--local` on every Wrangler command below: `--env staging` sets the staging tier and turns on open staff mode.
 
 1. Create the local database.
 

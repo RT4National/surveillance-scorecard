@@ -96,6 +96,8 @@ export function EditorPage({ dataset }: { dataset?: Dataset }) {
   const [stagingName, setStagingName] = useState(readStagingName);
   const [drafts, setDrafts] = useState<DraftSummary[]>([]);
   const [active, setActive] = useState<Draft | null>(null);
+  // Unsaved drafts have no ID, so this gives each new one its own forms.
+  const [newDrafts, setNewDrafts] = useState(0);
   const [text, setText] = useState("");
   // Kept here so impact previews survive tab changes. Every load, save, discard or new draft
   // resets it. Edits, raw data changes and imported files do not.
@@ -374,7 +376,7 @@ export function EditorPage({ dataset }: { dataset?: Dataset }) {
           </p>
         )}
         <Panel
-          key={active?.id}
+          key={active?.id ?? `new-${newDrafts}`}
           dataset={preview}
           onChange={setDataset}
           scoringStart={start}
@@ -506,6 +508,7 @@ export function EditorPage({ dataset }: { dataset?: Dataset }) {
                 disabled={busy}
                 onClick={() => {
                   setActive(null);
+                  setNewDrafts((count) => count + 1);
                   setSummary("");
                   setStart(scoringStart(comparisonDataset));
                   setText(

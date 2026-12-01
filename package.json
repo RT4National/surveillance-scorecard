@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build && node scripts/qualification/check-public-shell.mjs",
     "test": "vitest run",
     "test:capacity": "node --import tsx scripts/qualification/workerd.ts",
-    "preview": "wrangler dev --local",
+    "preview": "wrangler dev --local --var DEPLOYMENT_TIER:local",
     "db:migrate": "wrangler d1 migrations apply DB --local",
     "db:seed:local": "node --import tsx scripts/local-seed.ts",
     "db:seed:staging": "node --import tsx scripts/local-seed.ts --staging",

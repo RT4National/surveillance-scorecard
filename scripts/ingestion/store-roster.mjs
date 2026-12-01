@@ -2,6 +2,13 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+// The only sites that may receive the roster token. Compare whole parsed origins, not parts of
+// them. docs/STAFF-GUIDE.md lists the full addresses.
+const ALLOWED_ORIGINS = new Set([
+  "https://restorethe4th.com",
+  "https://restore-the-fourth-scorecard-staging.zaki-0c1.workers.dev",
+]);
+
 try {
   const dir = process.argv[2];
   const token = process.env.ROSTER_INGESTION_TOKEN;
@@ -17,6 +24,8 @@ try {
     endpoint.pathname !== "/scorecard/api/ingestion/roster"
   )
     throw new Error("Roster upload configuration is incomplete.");
+  if (!ALLOWED_ORIGINS.has(endpoint.origin))
+    throw new Error("Roster upload address is not on the allowed list.");
 
   const { run } = JSON.parse(await readFile(join(dir, "staging.json"), "utf8"));
   const pages = await Promise.all(

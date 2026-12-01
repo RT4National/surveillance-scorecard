@@ -490,6 +490,74 @@ describe("Staff editing workflow", () => {
     submit();
     expect(await values()).toEqual({ ...blank, title: "Example bill 2" });
   });
+  it("does not carry bill details into a new draft", async () => {
+    const original = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (!String(input).endsWith("/stage/bill-support"))
+        return original(input, init);
+      const { bill, asOf } = JSON.parse(String(init?.body));
+      return Response.json({
+        id: "cosponsor-119-hr-2",
+        kind: "cosponsorship",
+        chamber: "House",
+        date: "2025-01-03",
+        bill,
+        officialTitle: "Example bill",
+        source: "https://www.congress.gov/bill/119th-congress/house-bill/2",
+        records: [],
+        sources: [],
+        warnings: [],
+        cutoff: asOf,
+        supporters: [],
+        leftOut: 0,
+      });
+    });
+    const startNew = async () => {
+      const button = await screen.findByRole<HTMLButtonElement>("button", {
+        name: "Start a new draft",
+      });
+      await waitFor(() => expect(button.disabled).toBe(false));
+      fireEvent.click(button);
+      await screen.findByLabelText("Congress number");
+    };
+    const field = (label: string | RegExp, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const weight = async () =>
+      (
+        await screen.findByRole("button", {
+          name: "Add reviewed bill support to draft",
+        })
+      )
+        .closest("form")!
+        .querySelector<HTMLInputElement>('[name="weight"]')!;
+    const read = async () => {
+      field("Congress number", "119");
+      field(/^Bill number/, "H.R. 2");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Read bill support" }),
+      );
+      return weight();
+    };
+
+    render(<EditorPage dataset={fixture} />);
+    await startNew();
+    fireEvent.change(await read(), { target: { value: "7" } });
+    // Retyping closes the form, but keeps its details for this draft.
+    field(/^Bill number/, "H.R. 22");
+    expect((await read()).value).toBe("7");
+    field(/^Bill number/, "H.R. 22");
+
+    await startNew();
+    expect((await read()).value).toBe("1");
+    // An open form does not carry over either.
+    fireEvent.change(await weight(), { target: { value: "7" } });
+    await startNew();
+    expect(
+      screen.queryByRole("button", {
+        name: "Add reviewed bill support to draft",
+      }),
+    ).toBeNull();
+  });
   describe("impact preview starting point", () => {
     const [a, b] = [votes[2], votes[3]];
     const pick = (id: string) =>
