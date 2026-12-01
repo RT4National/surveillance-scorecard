@@ -1,7 +1,9 @@
+import { publicationExportCopy } from "../../core/copy";
 import { isPublishable } from "../../core/publication";
 import {
   canDownloadPublication,
   exportAttribution,
+  publicationExport,
   recordCsv,
   recordExport,
   scoreCsv,
@@ -35,12 +37,18 @@ export function HeadlineDownloads({
     <section aria-label="Publication downloads">
       <h2>Download this publication</h2>
       <div className="public-actions">
-        <a
-          href={`/scorecard/api/publications/${encodeURIComponent(publication.id)}`}
-          download={`scorecard-${publication.id}.json`}
+        <button
+          type="button"
+          onClick={() =>
+            save(
+              `scorecard-${publication.id}-export.json`,
+              JSON.stringify(publicationExport(publication, origin)),
+              "application/json",
+            )
+          }
         >
-          Full publication (JSON)
-        </a>
+          {publicationExportCopy.label}
+        </button>
         <button
           type="button"
           onClick={() =>
@@ -62,6 +70,7 @@ export function HeadlineDownloads({
           All records (CSV)
         </button>
       </div>
+      <p>JSON: {publicationExportCopy.note}</p>
       <p>
         Data licence · <a href={meta.licenceUrl!}>{meta.licence}</a>
       </p>

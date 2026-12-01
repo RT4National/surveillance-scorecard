@@ -1,8 +1,9 @@
+import { publicationExportCopy } from "./copy";
 import { publicationUrl } from "./navigation";
 import type { Dataset, Publication } from "./publication";
 import { toCsv } from "./research";
 import { isPublishable } from "./publication";
-import type { Vote } from "./types";
+import type { RecordEntry, Vote } from "./types";
 
 export const reuseLicences = {
   "CC-BY-4.0": {
@@ -62,6 +63,49 @@ export function attributionRows(meta: ReturnType<typeof exportAttribution>) {
     ["Licence", meta.licence, meta.licenceUrl ?? ""],
     ["Citation", meta.citation],
   ];
+}
+
+/** Not eligible rows have no party: the member was not serving. Returns a copy. */
+const cleanRow = <T extends Pick<RecordEntry, "outcome" | "partyAtVote">>(
+  row: T,
+) => ({
+  ...row,
+  partyAtVote: row.outcome === "Not eligible" ? null : row.partyAtVote,
+});
+
+/**
+ * Public JSON download: the publication without party on Not eligible rows. It is built from copies
+ * and cannot match the published digests, so those are kept only under names that say "original".
+ */
+export function publicationExport(publication: Publication, origin: string) {
+  const { digest, dataset, scoring, ...rest } = publication;
+  return {
+    export: publicationExportCopy.note,
+    ...rest,
+    ...exportAttribution(
+      dataset,
+      publication.id,
+      origin,
+      undefined,
+      publication.createdAt,
+    ),
+    originalDatasetDigest: digest,
+    originalScoringDigest: scoring?.digest ?? null,
+    dataset: { ...dataset, records: dataset.records.map(cleanRow) },
+    ...(scoring
+      ? {
+          scoring: {
+            version: scoring.version,
+            scores: Object.fromEntries(
+              Object.entries(scoring.scores).map(([id, score]) => [
+                id,
+                { ...score, evidence: score.evidence.map(cleanRow) },
+              ]),
+            ),
+          },
+        }
+      : {}),
+  };
 }
 
 export function recordExport(

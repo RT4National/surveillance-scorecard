@@ -269,6 +269,12 @@ export const heroCopy = {
  */
 export const percentLabel = (n: number) => `${Math.floor(n)}%`;
 
+/** Public JSON download. The note is also a field in the file. */
+export const publicationExportCopy = {
+  label: "Cleaned publication export (JSON)",
+  note: "Cleaned export, not the digest-verified original.",
+} as const;
+
 /** Repeated-vote strip on the home page. Records can be incomplete, so nothing here is a result. */
 export const seriesTrendCopy = {
   title: "Recorded ballots on repeated reform questions",

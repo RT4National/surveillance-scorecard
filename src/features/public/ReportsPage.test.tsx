@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { publicationExportCopy } from "../../core/copy";
 import type { Publication } from "../../core/publication";
 import { createPublicationScoring } from "../../core/publication-scores";
 import { demoDataset } from "../../data/demo-dataset";
@@ -36,7 +37,7 @@ it("keeps saved filters available and explains the ranking caveat", () => {
     ).selected,
   ).toBe(true);
   expect(
-    screen.queryByRole("link", { name: "Full publication (JSON)" }),
+    screen.queryByRole("button", { name: publicationExportCopy.label }),
   ).toBeNull();
 });
 
