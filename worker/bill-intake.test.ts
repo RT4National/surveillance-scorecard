@@ -203,6 +203,32 @@ it("rejects live bill support unless its ID, page and captures name one bill", a
     ).toContain(unmatched());
 });
 
+it("rejects a bill type that Congress.gov does not use", async () => {
+  const draft = await importBill();
+  const id = "cosponsor-119-constructor-2";
+  expect(
+    validateDataset({
+      ...draft,
+      votes: [
+        draft.votes[0],
+        {
+          ...draft.votes[1],
+          id,
+          source: "https://www.congress.gov/bill/119th-congress/undefined/2",
+        },
+      ],
+      records: [
+        draft.records[0],
+        ...draft.records.slice(1).map((r) => ({ ...r, voteId: id })),
+      ],
+      sources: draft.sources.map((s) => ({
+        ...s,
+        url: s.url.replace("/hr/", "/constructor/"),
+      })),
+    }),
+  ).toContain(unmatched(id));
+});
+
 it("requires both bill-support captures and keeps the roll-call rule", async () => {
   const draft = await importBill();
   for (const required of [billApi, listApi]) {

@@ -60,7 +60,7 @@ const sameUrl = (value: string | null, expected: string) => {
  */
 export function hasBillSupportCaptures(vote: Pick<Vote, 'id' | 'kind' | 'source'>, supporters: number, sources: readonly SourceCapture[]): boolean {
   const match = vote.kind === 'cosponsorship' && /^cosponsor-([1-9]\d*)-([a-z]+)-([1-9]\d*)$/.exec(vote.id);
-  if (!match) return false;
+  if (!match || !Object.hasOwn(labels, match[2])) return false;
   const id = { congress: Number(match[1]), type: match[2], number: Number(match[3]) };
   const required: string[] = [];
   try {
