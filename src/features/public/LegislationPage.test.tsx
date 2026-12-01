@@ -7,7 +7,8 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import type { Dataset } from "../../core/publication";
+import type { Dataset, Publication } from "../../core/publication";
+import { createPublicationScoring } from "../../core/publication-scores";
 import type { Member } from "../../core/types";
 import { LegislationPage } from ".";
 
@@ -191,4 +192,34 @@ it("links directly to the vote correction form", () => {
   expect(target?.tagName).toBe("FORM");
   expect(target?.getAttribute("data-vote-id")).toBe("v1");
   expect(target?.tabIndex).toBe(-1);
+});
+
+it("names the group of vote downloads", async () => {
+  const dataset: Dataset = {
+    ...data,
+    demo: false,
+    reuseLicence: "CC-BY-4.0",
+  };
+  const publication: Publication = {
+    id: "fixture",
+    createdAt: "2026-09-07",
+    publishedBy: "fixture",
+    previousId: null,
+    summary: "Fixture",
+    digest: "fixture",
+    dataset,
+    scoring: await createPublicationScoring(dataset),
+  };
+  render(
+    <LegislationPage dataset={dataset} publication={publication} voteId="v1" />,
+  );
+  expect(
+    screen.getByRole("button", { name: "Download vote CSV" }),
+  ).toBeTruthy();
+  const group = screen.getByRole("group", { name: "Download this vote" });
+  expect(
+    within(group)
+      .getAllByRole("button")
+      .map((b) => b.textContent),
+  ).toEqual(["Download vote CSV", "Download vote JSON"]);
 });

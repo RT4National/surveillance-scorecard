@@ -213,7 +213,11 @@ export function VotePage({
         </table>
       </div>
       {canDownloadPublication(publication) && (
-        <div className="public-actions" aria-label="Download this vote">
+        <div
+          className="public-actions"
+          role="group"
+          aria-label="Download this vote"
+        >
           <button
             type="button"
             onClick={() =>
