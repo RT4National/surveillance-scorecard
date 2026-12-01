@@ -13,7 +13,19 @@ const prefersReducedMotion = () =>
 let activeFilter:
   { transition: ViewTransition; commit: () => void } | undefined;
 
-/** Let the browser animate old and new row snapshots without retaining old rows in the DOM. */
+/**
+ * End any running animation without rendering its pending update: the caller renders the newest
+ * filters itself. Rendering the older ones first would rewrite a text input mid-edit.
+ */
+export function skipFilterTransition() {
+  activeFilter?.transition.skipTransition();
+}
+
+/**
+ * Let the browser animate old and new row snapshots without retaining old rows in the DOM.
+ * `update` may run after later changes, so it must render the newest state. Never use it for a
+ * control's value: React restores the old value when the event ends.
+ */
 export function filterChange(update: () => void) {
   if (activeFilter) {
     activeFilter.transition.skipTransition();

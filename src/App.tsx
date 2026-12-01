@@ -54,6 +54,7 @@ import { Avatar, Grade } from "./features/public/member";
 import {
   filterChange,
   filterMotionLimit,
+  skipFilterTransition,
   useFilterClass,
 } from "./features/public/motion";
 import {
@@ -396,13 +397,30 @@ export default function App({ serverHtml }: { serverHtml?: string } = {}) {
   const isFormer = route.name === "former";
   const home = route.name === "home";
   const [filters, setFilters] = useState<Filters>(() => readFilters(home));
+  // The filters of the result rows. Only these wait for a transition callback; they then catch up
+  // with the newest filters.
+  const [rowFilters, setRowFilters] = useState(filters);
+  // The newest filters, set before any render. A late transition callback renders these, never the
+  // values from when it started, and each change (and the address) builds on them.
+  const latest = useRef(filters);
+  /** Controls must render within their own event, or React restores their old value. */
+  function applyFilters(next: Filters, animate: boolean) {
+    const text = next.q !== latest.current.q;
+    latest.current = next;
+    setFilters(next);
+    if (animate && !text) filterChange(() => setRowFilters(latest.current));
+    else {
+      skipFilterTransition();
+      setRowFilters(next);
+    }
+  }
   // The home directory opens in place ("Browse all"); the open state lives in the fragment.
   const [browse, setBrowse] = useState(readBrowse);
   const [notice, setNotice] = useState("");
   useEffect(() => {
     migrateLegacyFragment();
     const listener = () => {
-      setFilters(readFilters(home));
+      applyFilters(readFilters(home), false);
       setBrowse(readBrowse());
     };
     window.addEventListener("popstate", listener);
@@ -428,10 +446,8 @@ export default function App({ serverHtml }: { serverHtml?: string } = {}) {
     }
   };
   function changeFilter(key: keyof Filters, value: string) {
-    const next = { ...filters, [key]: value };
-    filterChange(() =>
-      setFilters((previous) => ({ ...previous, [key]: value })),
-    );
+    const next = { ...latest.current, [key]: value };
+    applyFilters(next, key !== "q");
     if (key === "state" || key === "q") {
       writeFragment(key, value);
       // A pick (or a clear) in the finder is remembered in this browser only.
@@ -450,12 +466,16 @@ export default function App({ serverHtml }: { serverHtml?: string } = {}) {
       `${window.location.pathname}${params.size ? `?${params}` : ""}${window.location.hash}`,
     );
   }
+  /** Select a group, or clear it if it is the newest selection (which may not be rendered yet). */
+  function toggleGroup(group: Group) {
+    changeFilter("group", latest.current.group === group ? "" : group);
+  }
   function openBrowse(open: boolean) {
     setBrowse(open);
     writeFragment("browse", open ? "all" : "");
   }
   function reset() {
-    filterChange(() => setFilters(defaults));
+    applyFilters(defaults, true);
     const p = query();
     Object.keys(defaults).forEach((key) => p.delete(key));
     window.history.replaceState(
@@ -468,10 +488,16 @@ export default function App({ serverHtml }: { serverHtml?: string } = {}) {
     writeFragment("q", "");
   }
   // A state that is not in the data (stale link) filters nothing and selects nothing.
-  const knownState = members.some((m) => m.state === filters.state)
-    ? filters.state
-    : "";
-  const effectiveFilters = { ...filters, state: knownState };
+  const known = (state: string) =>
+    members.some((m) => m.state === state) ? state : "";
+  const knownState = known(filters.state);
+  const rowState = known(rowFilters.state);
+  // Home: the finder owns the state; "Browse all" is the whole roster.
+  const directoryFilters = { ...filters, state: isFormer ? knownState : "" };
+  const directoryRowFilters =
+    rowFilters === filters
+      ? directoryFilters
+      : { ...rowFilters, state: isFormer ? rowState : "" };
   const member =
     route.name === "member"
       ? members.find((m) => m.id === route.id)
@@ -490,7 +516,8 @@ export default function App({ serverHtml }: { serverHtml?: string } = {}) {
       {!isFormer && (
         <div className="container finder-wrap">
           <Finder
-            state={effectiveFilters.state}
+            state={knownState}
+            rowState={rowState}
             onState={(s) => changeFilter("state", s)}
             name={filters.q}
             onName={(q) => changeFilter("q", q)}
@@ -544,11 +571,10 @@ export default function App({ serverHtml }: { serverHtml?: string } = {}) {
           </div>
         )}
         <Directory
-          // Home: the finder owns the state; "Browse all" is the whole roster.
-          filters={
-            isFormer ? effectiveFilters : { ...effectiveFilters, state: "" }
-          }
+          filters={directoryFilters}
+          rowFilters={directoryRowFilters}
           setFilter={changeFilter}
+          toggleGroup={toggleGroup}
           reset={reset}
           archive={isFormer}
           copy={copy}
@@ -625,7 +651,8 @@ export default function App({ serverHtml }: { serverHtml?: string } = {}) {
         return (
           <section className="container inner-page">
             <Finder
-              state={effectiveFilters.state}
+              state={knownState}
+              rowState={rowState}
               onState={(s) => changeFilter("state", s)}
               name={filters.q}
               onName={(q) => changeFilter("q", q)}
@@ -768,7 +795,9 @@ export default function App({ serverHtml }: { serverHtml?: string } = {}) {
 }
 function Directory({
   filters,
+  rowFilters,
   setFilter,
+  toggleGroup,
   reset,
   archive,
   copy,
@@ -777,7 +806,10 @@ function Directory({
   links,
 }: {
   filters: Filters;
+  /** The same object as `filters`, or older filters while the rows wait for a transition. */
+  rowFilters: Filters;
   setFilter: (k: keyof Filters, v: string) => void;
+  toggleGroup: (group: Group) => void;
   reset: () => void;
   archive: boolean;
   copy: (text: string) => Promise<void>;
@@ -796,38 +828,43 @@ function Directory({
       : m.status === "active",
   );
   const date = archive ? asOf : undefined;
-  const matching = source
-    .filter((m) => {
-      const terms = normalize(filters.q).split(/\s+/).filter(Boolean);
-      return (
-        terms.every((t) =>
-          normalize(`${m.name} ${m.state} ${m.party}`).includes(t),
-        ) &&
-        (!filters.chamber || m.chamber === filters.chamber) &&
-        (!filters.state || m.state === filters.state) &&
-        (!filters.party || m.party === filters.party) &&
-        (!filters.membership ||
-          [...m.committees, ...m.caucuses].includes(filters.membership)) &&
-        (!filters.group || score(m, date).group === filters.group)
+  function matches(filters: Filters) {
+    const matching = source
+      .filter((m) => {
+        const terms = normalize(filters.q).split(/\s+/).filter(Boolean);
+        return (
+          terms.every((t) =>
+            normalize(`${m.name} ${m.state} ${m.party}`).includes(t),
+          ) &&
+          (!filters.chamber || m.chamber === filters.chamber) &&
+          (!filters.state || m.state === filters.state) &&
+          (!filters.party || m.party === filters.party) &&
+          (!filters.membership ||
+            [...m.committees, ...m.caucuses].includes(filters.membership)) &&
+          (!filters.group || score(m, date).group === filters.group)
+        );
+      })
+      .sort((a, b) =>
+        filters.sort === "name"
+          ? a.name.localeCompare(b.name)
+          : (score(b, date).value ?? -1) - (score(a, date).value ?? -1) ||
+            a.name.localeCompare(b.name),
       );
-    })
-    .sort((a, b) =>
-      filters.sort === "name"
-        ? a.name.localeCompare(b.name)
-        : (score(b, date).value ?? -1) - (score(a, date).value ?? -1) ||
-          a.name.localeCompare(b.name),
-    );
-  // Members the scorer left ungraded (value null) form their own last group under either sort.
-  const filtered = [
-    ...matching.filter((m) => score(m, date).value !== null),
-    ...matching.filter((m) => score(m, date).value === null),
-  ];
+    // Members the scorer left ungraded (value null) form their own last group under either sort.
+    return [
+      ...matching.filter((m) => score(m, date).value !== null),
+      ...matching.filter((m) => score(m, date).value === null),
+    ];
+  }
+  // The count and the export use the newest filters; only the rows may wait.
+  const filtered = matches(filters);
+  const rows = rowFilters === filters ? filtered : matches(rowFilters);
   const counts = (group: Group) =>
     source.filter((m) => score(m, date).group === group).length;
   // Plan item 3.4: the result table fades in briefly when a filter changes (skipped above ~100 rows).
   const resultsMotion = useFilterClass(
-    JSON.stringify([filters, status, date]),
-    filtered.length,
+    JSON.stringify([rowFilters, status, date]),
+    rows.length,
   );
   const countRow = (
     <nav className="count-row" aria-label={countRowLabel}>
@@ -842,7 +879,7 @@ function Directory({
           aria-current={filters.group === g ? "true" : undefined}
           onClick={(e) => {
             e.preventDefault();
-            setFilter("group", filters.group === g ? "" : g);
+            toggleGroup(g);
             if (!archive) onBrowse(true);
           }}
         >
@@ -855,7 +892,11 @@ function Directory({
   function archiveParam(key: string, value: string) {
     const p = query();
     p.set(key, value);
-    window.history.replaceState(null, "", `${window.location.pathname}?${p}`);
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}?${p}${window.location.hash}`,
+    );
   }
   return (
     <>
@@ -1036,11 +1077,9 @@ function Directory({
           </div>
           <div
             className={`directory-results ${resultsMotion}`.trim()}
-            data-filter-list={
-              filtered.length <= filterMotionLimit ? "" : undefined
-            }
+            data-filter-list={rows.length <= filterMotionLimit ? "" : undefined}
           >
-            <MemberTable list={filtered} asOf={date} />
+            <MemberTable list={rows} asOf={date} />
           </div>
           <div className="table-footer">
             <Info size={14} />
