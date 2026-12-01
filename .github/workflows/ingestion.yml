@@ -12,6 +12,10 @@ jobs:
   stage:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      enabled: ${{ steps.configuration.outputs.enabled }}
+      # Names this attempt's artifact, so rerunning only the store job still finds it.
+      artifact: roster-staging-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Check ingestion configuration
         id: configuration
@@ -49,20 +53,61 @@ jobs:
           path: ${{ runner.temp }}/scorecard-roster/
           if-no-files-found: error
           retention-days: 14
+  # GitHub creates a missing environment, without protection, when a job that names it runs. Set the
+  # SCORECARD_ROSTER_URL repository variable only after the protected environment exists (see
+  # docs/STAFF-GUIDE.md). Until then this job is skipped.
+  store:
+    needs: stage
+    if: needs.stage.result == 'success' && needs.stage.outputs.enabled == 'true' && github.ref == 'refs/heads/main' && vars.SCORECARD_ROSTER_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    environment: roster-ingestion
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.stage.outputs.artifact }}
+          path: ${{ runner.temp }}/scorecard-roster
       - name: Store capture for staff review
-        if: steps.configuration.outputs.enabled == 'true' && success() && github.ref == 'refs/heads/main'
         env:
           ROSTER_INGESTION_TOKEN: ${{ secrets.ROSTER_INGESTION_TOKEN }}
           SCORECARD_ROSTER_URL: ${{ vars.SCORECARD_ROSTER_URL }}
         run: |
-          if [ -z "$ROSTER_INGESTION_TOKEN" ] || [ -z "$SCORECARD_ROSTER_URL" ]; then
-            echo 'Staff roster storage skipped: configure the roster URL and token.' >> "$GITHUB_STEP_SUMMARY"
-          else
-            node scripts/ingestion/store-roster.mjs "$RUNNER_TEMP/scorecard-roster"
-          fi
-      - name: Summarize review boundary
-        if: steps.configuration.outputs.enabled == 'true' && success()
-        run: echo 'Complete roster staged with exact source captures. Artifact retained for 14 days. Preview and apply the stored capture in a draft, then submit for editorial review. This workflow never publishes or deactivates members.' >> "$GITHUB_STEP_SUMMARY"
-      - name: Report failure
-        if: failure()
-        run: echo 'Roster staging failed. No import was published. Inspect the failing step; the last published roster remains unchanged.' >> "$GITHUB_STEP_SUMMARY"
+          result="$(node scripts/ingestion/store-roster.mjs "$RUNNER_TEMP/scorecard-roster")"
+          echo "$result"
+          echo "$result" >> "$GITHUB_STEP_SUMMARY"
+  # A separate job, so the summary is also right when a job is skipped, cancelled or never starts.
+  report:
+    needs: [stage, store]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Summarize both jobs
+        env:
+          STAGE_RESULT: ${{ needs.stage.result }}
+          STAGE_ENABLED: ${{ needs.stage.outputs.enabled }}
+          STORE_RESULT: ${{ needs.store.result }}
+        run: |
+          boundary='This workflow never publishes or deactivates members.'
+          captured='Complete roster staged with exact source captures. The artifact is retained for 14 days.'
+          case "$STAGE_RESULT:$STAGE_ENABLED:$STORE_RESULT" in
+            success:false:skipped) exit 0 ;; # The stage job has already reported the missing key.
+            success:true:success)
+              message="$captured The staff storage step succeeded; the store job says whether it saved this capture or kept a newer one. Preview and apply the stored capture in a draft, then submit it for editorial review." ;;
+            success:true:skipped)
+              message="$captured Staff storage was skipped. It runs only on main, after the SCORECARD_ROSTER_URL repository variable is set." ;;
+            success:*)
+              message="$captured However, staff storage did not succeed ($STORE_RESULT). Check the store job. The staff workspace may or may not have this capture." ;;
+            *)
+              message="Roster staging did not succeed ($STAGE_RESULT), so nothing was sent to staff storage. Check the stage job. The last published roster is unchanged." ;;
+          esac
+          echo "$message $boundary" >> "$GITHUB_STEP_SUMMARY"
