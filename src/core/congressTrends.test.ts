@@ -220,3 +220,24 @@ it("counts votes equally and does not call the share alignment", async () => {
   expect(csv).toContain("Share of votes cast for reform, by Congress");
   expect(csv).toContain("Each vote counts equally.");
 });
+
+it("keeps the scorer's split for Independents and says where they count", async () => {
+  const votes = ["a", "b"].map((id) =>
+    item(id, { presidentParty: "Democratic" }),
+  );
+  const p = await reviewed(
+    votes,
+    votes.map((vote) => ({
+      ...record(0, vote.id),
+      partyAtVote: "Independent" as const,
+    })),
+  );
+  const rows = congressAlignment(p);
+  expect(rows[0]).toMatchObject({
+    own: { actions: 0, aligned: 0 },
+    other: { actions: 2, aligned: 2 },
+  });
+  expect(congressAlignmentCsv(rows, p.id)).toContain(
+    "Independents count as other-party.",
+  );
+});

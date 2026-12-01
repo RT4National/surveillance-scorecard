@@ -52,6 +52,9 @@ it("renders chart shares and exports exactly the chart's Congress rows", async (
   ).toBeTruthy();
   expect(screen.getByText(/Each vote counts equally\./)).toBeTruthy();
   expect(document.body.textContent).not.toMatch(/align/i);
+  expect(
+    screen.getByText(/Independents count as other-party\./),
+  ).toBeTruthy();
   expect(screen.getByRole("heading", { name: "119th Congress" })).toBeTruthy();
   expect(screen.getByText(/Roll-call votes only\./)).toBeTruthy();
   expect(

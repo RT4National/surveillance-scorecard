@@ -272,7 +272,8 @@ export const percentLabel = (n: number) => `${Math.floor(n)}%`;
 /** Congress trend on the research page. At most two short lines of notes. */
 export const congressTrendCopy = {
   title: "Share of votes cast for reform, by Congress",
-  basis: "Roll-call votes only. Each vote counts equally.",
+  basis:
+    "Roll-call votes only. Each vote counts equally. Independents count as other-party.",
   limits: (minimum: number) =>
     `Questions, members and presidents change between Congresses. Minimum: ${minimum} roll calls.`,
 } as const;
