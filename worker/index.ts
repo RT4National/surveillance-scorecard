@@ -104,11 +104,29 @@ interface Draft {
   updated_at: string;
   base_publication_id: string | null;
 }
+/**
+ * Whether any string or key holds placeholder text. It reads the strings themselves: in JSON text
+ * an escape such as \n ends in a letter.
+ */
+function containsPlaceholder(value: unknown): boolean {
+  const pending = [value];
+  while (pending.length) {
+    const next = pending.pop();
+    if (typeof next === "string") {
+      if (/placeholder-/i.test(next)) return true;
+    } else if (Array.isArray(next)) {
+      for (const item of next) pending.push(item);
+    } else if (next && typeof next === "object") {
+      for (const [key, item] of Object.entries(next)) pending.push(key, item);
+    }
+  }
+  return false;
+}
 /** Open staging access may not save or publish anything presented as real scoring. */
 function containsUnreviewedEvidence(dataset: unknown) {
   return (
     (dataset as Partial<Dataset> | null)?.demo !== false ||
-    /\bplaceholder-/i.test(JSON.stringify(dataset))
+    containsPlaceholder(dataset)
   );
 }
 function checkDataset(dataset: unknown, actor: Actor, env: Env) {

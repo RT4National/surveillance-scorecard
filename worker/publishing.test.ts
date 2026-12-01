@@ -752,4 +752,168 @@ describe("D1 editorial workflow", () => {
     ).toBe(published.id);
     identity.mockRestore();
   }, 30000);
+
+  const clerk = "https://clerk.house.gov/evs/2026/roll003.xml";
+  const reviewed = {
+    ...fixture,
+    id: "reviewed-v1",
+    demo: false,
+    members: [{ ...members[0], id: "A000001", chamber: "House" as const }],
+    votes: [
+      {
+        ...votes[0],
+        id: "house-2026-3",
+        chamber: "House" as const,
+        source: clerk,
+      },
+    ],
+    records: [
+      {
+        memberId: "A000001",
+        voteId: "house-2026-3",
+        outcome: "Yes" as const,
+        partyAtVote: "Democratic" as const,
+      },
+    ],
+    sources: [
+      {
+        url: clerk,
+        retrievedAt: "2026-09-07T00:00:00Z",
+        sha256: "a".repeat(64),
+        kind: "votes" as const,
+      },
+    ],
+    coverage: ["Reviewed fixture"],
+  };
+  /**
+   * Asks production to take every editorial step with this dataset and summary, and returns its
+   * statuses. When production refuses a step, the same step runs outside production, so the
+   * next one is still tested.
+   */
+  async function productionSteps(dataset: typeof reviewed, summary: string) {
+    const identity = vi.spyOn(auth, "authenticate");
+    const actAs = (name: string) =>
+      identity.mockResolvedValue({
+        email: `${name}@example.org`,
+        role: "publisher",
+      });
+    const request = async (
+      target: Env,
+      path: string,
+      data: unknown,
+      method = "POST",
+    ) => {
+      const response = await worker.fetch(
+        new Request(`https://scorecard.example/scorecard/api/staff/${path}`, {
+          method,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(data),
+        }),
+        target,
+      );
+      return {
+        status: response.status,
+        id: ((await response.json()) as { id?: string }).id,
+      };
+    };
+    const production = { ...env, DEPLOYMENT_TIER: "production" } as Env;
+    try {
+      const base = await env.DB.prepare(
+        "SELECT publication_id FROM current_publication",
+      ).first<{ publication_id: string | null }>();
+      const payload = {
+        dataset,
+        summary,
+        basePublicationId: base!.publication_id,
+      };
+      actAs("author");
+      const create = await request(production, "drafts", payload);
+      const draft = await request(env, "drafts", payload);
+      expect(draft.status).toBe(201);
+      const path = `drafts/${draft.id}`;
+      const step = async (action: string, data = {}, method = "POST") => {
+        const send = async (target: Env) => {
+          const row = await env.DB.prepare(
+            "SELECT version FROM drafts WHERE id=?",
+          )
+            .bind(draft.id!)
+            .first<{ version: number }>();
+          return request(
+            target,
+            `${path}${action}`,
+            { ...data, version: row!.version },
+            method,
+          );
+        };
+        const result = await send(production);
+        const done = result.status < 400 ? result : await send(env);
+        expect(done.status).toBeLessThan(300);
+        return { status: result.status, id: done.id };
+      };
+      const save = await step("", payload, "PUT");
+      actAs("reviewer");
+      const review = await step("/review");
+      const publish = await step("/publish");
+      const pointer = await env.DB.prepare(
+        "SELECT revision FROM current_publication",
+      ).first<{ revision: number }>();
+      const rollback = await request(production, "rollback", {
+        publicationId: publish.id,
+        revision: pointer!.revision,
+        reason: "Production rollback fixture",
+      });
+      return {
+        create: create.status,
+        save: save.status,
+        review: review.status,
+        publish: publish.status,
+        rollback: rollback.status,
+      };
+    } finally {
+      identity.mockRestore();
+    }
+  }
+  const accepted = {
+    create: 201,
+    save: 200,
+    review: 200,
+    publish: 201,
+    rollback: 200,
+  };
+  const refused = {
+    create: 422,
+    save: 422,
+    review: 422,
+    publish: 422,
+    rollback: 422,
+  };
+
+  it("accepts reviewed evidence at every production step", async () => {
+    expect(await productionSteps(reviewed, "Reviewed evidence")).toEqual(
+      accepted,
+    );
+  });
+  it.each([
+    ["at the start", "PLACEHOLDER-direction"],
+    ["after a newline", "Reviewed.\nPLACEHOLDER-direction"],
+    ["after a tab", "Reviewed.\tplaceholder-direction"],
+    ["after an underscore", "s_Placeholder-direction"],
+    ["after a letter", "xPLACEHOLDER-direction"],
+  ])(
+    "refuses a dataset placeholder %s at every production step",
+    async (_position, rationale) => {
+      expect(
+        await productionSteps(
+          { ...reviewed, votes: [{ ...reviewed.votes[0], rationale }] },
+          "Reviewed evidence",
+        ),
+      ).toEqual(refused);
+    },
+  );
+  it("refuses a placeholder in a dataset key at every production step", async () => {
+    const dataset = { ...reviewed, "note\nPLACEHOLDER-key": "Reviewed" };
+    expect(await productionSteps(dataset, "Reviewed evidence")).toEqual(
+      refused,
+    );
+  });
 });
