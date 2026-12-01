@@ -377,7 +377,13 @@ export function ReportsPage({ dataset, publication }: Props) {
               onClick={() =>
                 save(
                   "scorecard-report.csv",
-                  reportCsv(dataset, q, publication?.id, location.origin),
+                  reportCsv(
+                    dataset,
+                    q,
+                    publication?.id,
+                    location.origin,
+                    publication?.createdAt,
+                  ),
                   "text/csv;charset=utf-8",
                 )
               }
@@ -388,7 +394,13 @@ export function ReportsPage({ dataset, publication }: Props) {
               onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(
-                    reportTsv(dataset, q, publication?.id, location.origin),
+                    reportTsv(
+                      dataset,
+                      q,
+                      publication?.id,
+                      location.origin,
+                      publication?.createdAt,
+                    ),
                   );
                   setNotice("Attributed spreadsheet table copied.");
                 } catch {
@@ -402,7 +414,13 @@ export function ReportsPage({ dataset, publication }: Props) {
               onClick={() =>
                 save(
                   "scorecard-report.svg",
-                  reportSvg(dataset, q, publication?.id, location.origin),
+                  reportSvg(
+                    dataset,
+                    q,
+                    publication?.id,
+                    location.origin,
+                    publication?.createdAt,
+                  ),
                   "image/svg+xml",
                 )
               }

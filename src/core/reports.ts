@@ -215,8 +215,15 @@ function reportRows(
   input: unknown,
   publicationId?: string,
   origin?: string,
+  createdAt?: string,
 ) {
-  const attribution = exportAttribution(data, publicationId, origin);
+  const attribution = exportAttribution(
+    data,
+    publicationId,
+    origin,
+    undefined,
+    createdAt,
+  );
   const result = executeReport(data, input);
   return [
     [
@@ -276,16 +283,18 @@ export function reportCsv(
   input: unknown,
   publicationId?: string,
   origin?: string,
+  createdAt?: string,
 ) {
-  return toCsv(reportRows(data, input, publicationId, origin));
+  return toCsv(reportRows(data, input, publicationId, origin, createdAt));
 }
 export function reportTsv(
   data: Dataset,
   input: unknown,
   publicationId?: string,
   origin?: string,
+  createdAt?: string,
 ) {
-  return reportRows(data, input, publicationId, origin)
+  return reportRows(data, input, publicationId, origin, createdAt)
     .map((row) =>
       row
         .map((value) => {
@@ -368,11 +377,12 @@ export function reportSvg(
   query: ReportQuery,
   publicationId?: string,
   origin?: string,
+  createdAt?: string,
 ) {
   const result = executeReport(data, query);
   const rows = result.rows.slice(0, 30);
   const metadata = {
-    ...exportAttribution(data, publicationId, origin),
+    ...exportAttribution(data, publicationId, origin, undefined, createdAt),
     datasetId: data.id,
     publicationId: publicationId ?? null,
     demo: data.demo,

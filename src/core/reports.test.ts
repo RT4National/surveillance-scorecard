@@ -207,6 +207,27 @@ describe("reproducible reports", () => {
     expect(svg).toContain("&lt;Bob &amp; Co&gt;");
     expect(svg).not.toContain("<Bob");
   });
+  it("cites the publication date and keeps the evidence cutoff separate", () => {
+    const query = { kind: "ranking" as const };
+    const args = [
+      "pub1",
+      "https://scorecard.example",
+      "2026-11-27T10:00:00Z",
+    ] as const;
+    const csv = reportCsv(data, query, ...args);
+    const tsv = reportTsv(data, query, ...args);
+    const svg = reportSvg(data, query, ...args);
+    for (const output of [csv, tsv, svg]) {
+      expect(output).toContain("Publication pub1 (2026-11-27)");
+      expect(output).not.toContain("(2026-09-07)");
+    }
+    expect(csv).toContain('"As of","2026-09-07"');
+    expect(csv).toContain('"Effective cutoff","2026-09-07"');
+    expect(tsv).toContain("As of\t2026-09-07");
+    expect(tsv).toContain("Effective cutoff\t2026-09-07");
+    expect(svg).toContain("&quot;asOf&quot;:&quot;2026-09-07&quot;");
+    expect(svg).toContain("&quot;effectiveCutoff&quot;:&quot;2026-09-07&quot;");
+  });
   it("labels real records with placeholder directions accurately in exports", () => {
     const preview = { ...data, sources: [{} as Dataset["sources"][number]] };
     for (const exportReport of [reportCsv, reportTsv, reportSvg]) {
