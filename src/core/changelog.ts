@@ -1,5 +1,5 @@
 import type { Dataset } from "./publication";
-import type { RecordEntry, Vote } from "./types";
+import type { RecordEntry, Rubric, Vote } from "./types";
 
 export const changeReasonLabels = {
   initial: "First publication",
@@ -67,6 +67,9 @@ export function evidenceChanges(before: Evidence, after: Evidence) {
   return { added, revised };
 }
 
+export const rubricChanges = (before: Rubric, after: Rubric) =>
+  canonical(before) !== canonical(after);
+
 export function publicationReasons(
   before: Dataset | null,
   after: Dataset,
@@ -76,8 +79,7 @@ export function publicationReasons(
   const reasons: ChangelogReason[] = [];
   if (added) reasons.push("new-evidence");
   if (revised) reasons.push("correction");
-  if (canonical(before.rubric) !== canonical(after.rubric))
-    reasons.push("rubric");
+  if (rubricChanges(before.rubric, after.rubric)) reasons.push("rubric");
   if (before.asOf !== after.asOf) reasons.push("cutoff");
   return reasons;
 }

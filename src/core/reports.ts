@@ -1,3 +1,4 @@
+import { evidenceChanges, rubricChanges, type Evidence } from "./changelog";
 import { exportAttribution } from "./dataExports";
 import { fictional, percentLabel } from "./copy";
 import type { Dataset, Publication } from "./publication";
@@ -411,20 +412,30 @@ export function publicationChanges(
     return new Map(
       data.records
         .filter((record) => record.memberId === memberId)
-        .map((record) => [
-          record.voteId,
-          JSON.stringify({ record, vote: votes.get(record.voteId) }),
-        ]),
+        .map((record): [string, Evidence] => {
+          const vote = votes.get(record.voteId);
+          return [
+            record.voteId,
+            { votes: vote ? [vote] : [], records: [record] },
+          ];
+        }),
     );
   };
+  const none: Evidence = { votes: [], records: [] };
   const previousEvidence = relevant(a);
   const currentEvidence = relevant(b);
   const changedVoteIds = [
     ...new Set([...previousEvidence.keys(), ...currentEvidence.keys()]),
   ]
-    .filter((id) => previousEvidence.get(id) !== currentEvidence.get(id))
+    .filter((id) => {
+      const { added, revised } = evidenceChanges(
+        previousEvidence.get(id) ?? none,
+        currentEvidence.get(id) ?? none,
+      );
+      return added || revised;
+    })
     .sort();
-  const rubricChanged = JSON.stringify(a.rubric) !== JSON.stringify(b.rubric);
+  const rubricChanged = rubricChanges(a.rubric, b.rubric);
   const evidenceChanged = changedVoteIds.length > 0;
   const asOfChanged = a.asOf !== b.asOf;
   const oldScore = oldMember ? publishedScore(before, oldMember) : null;
