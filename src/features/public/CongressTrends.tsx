@@ -26,7 +26,7 @@ export function CongressTrends({
       className="congress-trends"
       aria-labelledby="congress-trends-title"
     >
-      <h2 id="congress-trends-title">Reform alignment by Congress</h2>
+      <h2 id="congress-trends-title">{congressTrendCopy.title}</h2>
       <p>{congressTrendCopy.basis}</p>
       <p>{congressTrendCopy.limits(minCongressItems)}</p>
       <ol className="series-points">
@@ -69,7 +69,7 @@ export function CongressTrends({
                     {" · "}
                     {percent === null
                       ? "No scored roll-call votes"
-                      : `${percentLabel(percent)} aligned · ${counts.aligned} of ${counts.actions}`}
+                      : `${percentLabel(percent)} for reform · ${counts.aligned} of ${counts.actions}`}
                     {percent !== null && (
                       <div className="series-track" aria-hidden="true">
                         <div
@@ -89,13 +89,13 @@ export function CongressTrends({
         type="button"
         onClick={() =>
           download(
-            `congress-alignment-${publication.id}.csv`,
+            `congress-vote-share-${publication.id}.csv`,
             congressAlignmentCsv(rows, publication.id),
             "text/csv;charset=utf-8",
           )
         }
       >
-        Download Congress alignment CSV
+        Download Congress vote share CSV
       </button>
     </section>
   );

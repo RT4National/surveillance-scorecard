@@ -45,6 +45,13 @@ it("renders chart shares and exports exactly the chart's Congress rows", async (
   const { rerender } = render(
     <CongressTrends publication={p} download={download} />,
   );
+  expect(
+    screen.getByRole("heading", {
+      name: "Share of votes cast for reform, by Congress",
+    }),
+  ).toBeTruthy();
+  expect(screen.getByText(/Each vote counts equally\./)).toBeTruthy();
+  expect(document.body.textContent).not.toMatch(/align/i);
   expect(screen.getByRole("heading", { name: "119th Congress" })).toBeTruthy();
   expect(screen.getByText(/Roll-call votes only\./)).toBeTruthy();
   expect(
@@ -53,12 +60,12 @@ it("renders chart shares and exports exactly the chart's Congress rows", async (
   expect(
     screen.getByText(/^1 member with scored roll-call votes$/),
   ).toBeTruthy();
-  expect(screen.getAllByText(/100% aligned · 5 of 5/)).toHaveLength(2);
+  expect(screen.getAllByText(/100% for reform · 5 of 5/)).toHaveLength(2);
   fireEvent.click(
-    screen.getByRole("button", { name: "Download Congress alignment CSV" }),
+    screen.getByRole("button", { name: "Download Congress vote share CSV" }),
   );
   expect(download).toHaveBeenCalledWith(
-    "congress-alignment-archive.csv",
+    "congress-vote-share-archive.csv",
     congressAlignmentCsv(congressAlignment(p), p.id),
     "text/csv;charset=utf-8",
   );
@@ -69,6 +76,6 @@ it("renders chart shares and exports exactly the chart's Congress rows", async (
     />,
   );
   expect(
-    screen.queryByRole("heading", { name: "Reform alignment by Congress" }),
+    screen.queryByRole("heading", { name: /by Congress$/ }),
   ).toBeNull();
 });

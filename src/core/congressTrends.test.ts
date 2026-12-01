@@ -202,3 +202,21 @@ it("labels the CSV columns as roll calls", async () => {
   expect(csv).toContain('"Scored roll calls","Members with scored roll-call votes"');
   expect(csv).not.toMatch(/actions|Scored items/);
 });
+
+it("counts votes equally and does not call the share alignment", async () => {
+  const votes = [
+    item("heavy", { weight: 2 }),
+    ...["a", "b", "c", "d"].map((id) => item(id, { weight: 0.5 })),
+  ];
+  const p = await reviewed(
+    votes,
+    votes.map((vote) => record(0, vote.id, vote.id === "heavy" ? "No" : "Yes")),
+  );
+  // The weighted score is 50%; this share is 4 of 5 and must not borrow the score's name.
+  expect(p.scoring!.scores[demoDataset.members[0].id].value).toBe(50);
+  const csv = congressAlignmentCsv(congressAlignment(p), p.id);
+  expect(csv).toContain('"5","4","80%"');
+  expect(csv).not.toMatch(/align/i);
+  expect(csv).toContain("Share of votes cast for reform, by Congress");
+  expect(csv).toContain("Each vote counts equally.");
+});

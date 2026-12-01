@@ -1,5 +1,5 @@
 import { congressNumber } from "./congress";
-import { percentLabel } from "./copy";
+import { congressTrendCopy, percentLabel } from "./copy";
 import type { Publication } from "./publication";
 import { toCsv } from "./research";
 import { isPublishable } from "./publication";
@@ -22,6 +22,7 @@ export interface CongressAlignment {
 /**
  * Roll calls only. Cosponsorship items record supporters and never opponents, so counting them
  * would move the share and pass the minimum without any votes. Member scores still include them.
+ * Counts each vote once. The weighted "reform alignment" score comes only from scoring.ts.
  */
 export function congressAlignment(
   publication: Publication,
@@ -100,6 +101,8 @@ export function congressAlignmentCsv(
   publicationId: string,
 ) {
   return toCsv([
+    [congressTrendCopy.title],
+    ["Note", congressTrendCopy.basis],
     [
       "Publication",
       "Congress",
@@ -110,12 +113,12 @@ export function congressAlignmentCsv(
       "Absent from roll-call sample",
       "Evidence status",
       "Own-party roll-call votes",
-      "Own-party aligned",
-      "Own-party share",
+      "Own-party votes for reform",
+      "Own-party share for reform",
       "Other-party roll-call votes",
-      "Other-party aligned",
-      "Other-party share",
-      "Overall share",
+      "Other-party votes for reform",
+      "Other-party share for reform",
+      "Overall share for reform",
     ],
     ...rows.map((row) => {
       const share = (count: AlignmentCount) => {
