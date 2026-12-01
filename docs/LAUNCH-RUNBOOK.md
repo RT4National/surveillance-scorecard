@@ -56,7 +56,7 @@ Deploys use Wrangler; account and D1 operations use the Cloudflare CLI ([`cf`](h
    ```
 
 3. **Open staff mode (current staging setup).** `env.staging` sets `STAFF_OPEN_STAGING="true"`: anyone with the link can use `/scorecard/editor` under a self-chosen name (stored as `<name>@staging.invalid`, publisher role). The name is not authentication; it only keeps author and reviewer distinct. Open-mode drafts must be `demo: true`. `worker/staging-access.test.ts` fails if production config sets the flag. Remove the flag when Access is set up.
-4. **Set up Access (later).** Create a Cloudflare Access self-hosted application covering `/scorecard/editor*` and `/scorecard/api/staff/*`. In `env.staging`, set `ACCESS_ISSUER`, `ACCESS_AUDIENCE` and the placeholder `STAFF_ROLES` from step 0, with two real identities mapped.
+4. **Set up Access (later).** Create a Cloudflare Access self-hosted application covering `/scorecard/editor*`, `/scorecard/staff*` and `/scorecard/api/staff/*`. In `env.staging`, set `ACCESS_ISSUER`, `ACCESS_AUDIENCE` and the placeholder `STAFF_ROLES` from step 0, with two real identities mapped.
 5. **Verify.**
 
    ```sh
