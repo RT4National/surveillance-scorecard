@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { publicationExport } from "../../core/dataExports";
 import type { Publication } from "../../core/publication";
 import { createPublicationScoring } from "../../core/publication-scores";
+import type { Party } from "../../core/types";
 import { demoDataset } from "../../data/demo-dataset";
 import { save } from "./download";
 import { HeadlineDownloads } from "./HeadlineDownloads";
@@ -13,7 +15,9 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-async function licensed(): Promise<Publication> {
+async function licensed(
+  absentParty: Party = "Republican",
+): Promise<Publication> {
   const [serving, absent] = demoDataset.members;
   const vote = demoDataset.votes[0];
   const dataset: Publication["dataset"] = {
@@ -34,7 +38,7 @@ async function licensed(): Promise<Publication> {
         memberId: absent.id,
         voteId: vote.id,
         outcome: "Not eligible",
-        partyAtVote: "Republican",
+        partyAtVote: absentParty,
       },
     ],
   };
@@ -99,8 +103,8 @@ it("downloads a cleaned export, not the raw publication", async () => {
   expect(without(out.dataset, ["partyAtVote"])).toEqual(
     without(p.dataset, ["partyAtVote"]),
   );
-  expect(without(out.scoring.scores, ["partyAtVote"])).toEqual(
-    without(p.scoring!.scores, ["partyAtVote"]),
+  expect(without(out.scoring.scores, ["partyAtVote", "ownParty"])).toEqual(
+    without(p.scoring!.scores, ["partyAtVote", "ownParty"]),
   );
 
   expect(out.export).toBe("Cleaned export, not the digest-verified original.");
@@ -114,6 +118,35 @@ it("downloads a cleaned export, not the raw publication", async () => {
     citation: `Restore the Fourth, Surveillance Reform Scorecard, Publication p1 (2026-11-27), ${location.origin}/scorecard/research?publication=p1`,
   });
 });
+
+it.each(["Democratic", "Republican"] as const)(
+  "does not reveal a Not eligible row's stored party (%s) through ownParty",
+  async (absentParty) => {
+    const p = await licensed(absentParty);
+    const [serving, absent] = p.dataset.members;
+    expect(p.dataset.votes[0].presidentParty).toBe("Democratic");
+    expect(p.scoring!.scores[absent.id].evidence[0].ownParty).toBe(
+      absentParty === "Democratic",
+    );
+    const before = JSON.stringify(p);
+
+    const out = JSON.parse(
+      JSON.stringify(publicationExport(p, location.origin)),
+    );
+    expect(out.scoring.scores[absent.id].evidence[0]).toMatchObject({
+      outcome: "Not eligible",
+      partyAtVote: null,
+      ownParty: null,
+    });
+    expect(out.scoring.scores[serving.id]).toEqual(
+      JSON.parse(JSON.stringify(p.scoring!.scores[serving.id])),
+    );
+    expect(
+      out.dataset.records.filter((r: object) => "ownParty" in r),
+    ).toEqual([]);
+    expect(JSON.stringify(p)).toBe(before);
+  },
+);
 
 it("offers no export without a confirmed licence", async () => {
   const p = await licensed();

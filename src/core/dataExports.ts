@@ -72,6 +72,17 @@ const cleanRow = <T extends Pick<RecordEntry, "outcome" | "partyAtVote">>(
   ...row,
   partyAtVote: row.outcome === "Not eligible" ? null : row.partyAtVote,
 });
+/** Evidence rows also lose ownParty: with the vote's presidentParty, it would reveal the party. */
+const cleanEvidence = <
+  T extends Pick<RecordEntry, "outcome" | "partyAtVote"> & {
+    ownParty: boolean;
+  },
+>(
+  row: T,
+) => ({
+  ...cleanRow(row),
+  ownParty: row.outcome === "Not eligible" ? null : row.ownParty,
+});
 
 /**
  * Public JSON download: the publication without party on Not eligible rows. It is built from copies
@@ -99,7 +110,7 @@ export function publicationExport(publication: Publication, origin: string) {
             scores: Object.fromEntries(
               Object.entries(scoring.scores).map(([id, score]) => [
                 id,
-                { ...score, evidence: score.evidence.map(cleanRow) },
+                { ...score, evidence: score.evidence.map(cleanEvidence) },
               ]),
             ),
           },
